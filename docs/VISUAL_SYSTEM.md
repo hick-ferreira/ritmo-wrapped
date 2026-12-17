@@ -1,0 +1,161 @@
+# Visual system — retrospectiva e cards
+
+## 1. Direção criativa
+Criar uma identidade esportiva própria: editorial, energética, contemporânea e legível. Usar a narrativa de uma retrospectiva anual e o caráter compartilhável de cards esportivos como inspiração conceitual. Não copiar telas, marcas, logotipos, layouts exclusivos ou assets do Strava/Spotify.
+
+Conceito visual sugerido:
+- base escura ou clara de alto contraste;
+- cor de destaque vibrante (por exemplo, verde-lima), configurável;
+- tipografia expressiva para números;
+- grandes números e poucos elementos por card;
+- gráficos simples e precisos;
+- elementos gráficos derivados do movimento e dos próprios dados (linhas, grades, marcas de ritmo), sem reduzir legibilidade;
+- **sem emojis, sem gradientes e sem efeitos decorativos usados no lugar de direção de arte**; cor sólida, tipografia e composição fazem o trabalho;
+- marca Ritmo Wrapped discreta e removível;
+- português brasileiro.
+
+## 2. Formatos de exportação
+- Instagram Stories: 1080 × 1920.
+- Feed vertical: 1080 × 1350.
+- Quadrado: 1080 × 1080.
+
+Manter títulos, números e assinatura dentro de margens seguras. Não cortar conteúdo importante nas bordas.
+
+## 3. Requisitos de renderização
+- Exportar PNG real na dimensão final.
+- Prévia deve corresponder ao arquivo exportado.
+- Fontes e recursos necessários devem estar disponíveis localmente sempre que possível.
+- Garantir contraste e legibilidade em tela pequena.
+- Evitar textos excessivamente longos; permitir quebra controlada e ajustar tamanhos com limites.
+- Não exportar a interface inteira como screenshot.
+- Usar SVG/Canvas/HTML conforme a solução mais robusta.
+- Validar imagens com diferentes comprimentos de texto e números grandes/pequenos.
+- Não mostrar placeholders em cards exportados.
+
+## 4. Templates iniciais
+(Revisão: os templates abaixo são **cenas do motor de descobertas** — ver seções 10 a 15. A lista continua válida como inventário mínimo, mas cada cena é escolhida pelos dados, não exibida por padrão.)
+
+1. Capa: “Meu ano em movimento”.
+2. Quilômetros corridos.
+3. Total de atividades.
+4. Tempo acumulado.
+5. Dias ativos.
+6. Maior corrida.
+7. Mês de maior volume.
+8. Gráfico mensal.
+9. Evolução de volume.
+10. Ritmo médio, quando válido.
+11. Melhor resultado observado, com ressalva.
+12. Comparação anual, somente com dados comparáveis.
+13. Curiosidade calculada.
+14. Encerramento com frase editável.
+
+Cada template deve declarar os dados necessários. Se faltar um dado obrigatório, desabilitar o template ou sugerir um alternativo. Nunca preencher com números fictícios.
+
+## 5. Composição recomendada
+Cada card deve ter:
+- um foco visual principal;
+- um indicador ou mensagem principal;
+- unidade e período;
+- contexto secundário curto;
+- origem/assinatura discreta opcional.
+
+Evitar colocar seis KPIs pequenos em um único card. Priorizar uma mensagem forte por arte.
+
+## 6. Personalização
+Permitir:
+- formato de exportação;
+- seleção de template;
+- paleta predefinida;
+- título e subtítulo editáveis;
+- frase final editável;
+- mostrar/ocultar assinatura;
+- escolher ano;
+- visualizar a sequência;
+- reorganizar a sequência, se viável.
+
+Valores calculados devem vir do motor de estatísticas. Não oferecer edição manual de métricas como se fossem valores verificados.
+
+## 7. Narrativa de retrospectiva
+A sequência deve ter ritmo:
+- abertura;
+- escala do ano;
+- consistência;
+- um destaque pessoal;
+- evolução;
+- descoberta;
+- encerramento.
+
+Adaptar a quantidade e a ordem de cards aos dados disponíveis. Não obrigar o usuário a compartilhar todos os cards.
+
+## 8. Acessibilidade
+- contraste suficiente;
+- texto essencial com tamanho legível;
+- não depender apenas da cor para comunicar;
+- foco de teclado na interface de edição;
+- respeito à preferência de movimento reduzido;
+- textos alternativos ou rótulos acessíveis para previews.
+
+## 9. Verificação visual
+Antes de concluir:
+- gerar cards com valores extremos;
+- testar título curto e longo;
+- testar valores ausentes;
+- testar Stories e feed;
+- verificar margens, cortes, acentos e caracteres especiais;
+- abrir os PNGs gerados e inspecionar visualmente;
+- confirmar dimensões exatas.
+
+## 10. Direção de arte (revisão)
+Experiência **editorial**, não painel. Números são o elemento visual central, com escala dramática (um número dominante por cena), muito espaço negativo e alinhamentos precisos sobre uma grade modular. Variação real de composição entre cenas, com unidade garantida por tokens, tipografia e grade. O design deve continuar bom com dados muito diferentes: 12 km e 3.000 km, 4 corridas e 400, nomes longos, meses vazios.
+
+Proibido: emojis; gradientes; sombras e brilhos decorativos; ícones genéricos de academia; cartões idênticos com número pequeno; qualquer cópia de layout, ilustração, marca ou identidade do Strava, Spotify ou outros.
+
+## 11. Tokens de design
+Fonte única de verdade em `assets/css/tokens.css` (variáveis CSS) espelhada em `design/tokens.ts` para as cenas SVG (para exportar PNG sem depender da folha de estilo do app).
+- **Cor:** `bg`, `ink`, `muted`, `accent`, `line`, `ink-on-accent`. Sem opacidade para criar cinzas de texto: usar o token `muted` já validado.
+- **Grade:** unidade base 8 px na escala de 1080 de largura; margens de segurança: 96 px laterais e, no Stories, 250 px no topo e 340 px na base (valores de referência comuns para a área coberta pela interface do Instagram; reavaliar se mudar); feed e quadrado: 96 px.
+- **Escala tipográfica (em px na arte de 1080):** display 360/280/200, título 96/72, texto 44/36, legenda 30 (mínimo para texto essencial). Relação entre níveis ≥ 1,25.
+- **Raio, traço, espaçamento:** poucos valores fixos, sem exceções por cena.
+
+## 12. Tipografia
+Duas famílias, ambas de licença aberta (OFL) e **servidas localmente** (sem CDN, sem rede em tempo de execução):
+- **Barlow Condensed**: números, títulos e rótulos de impacto. Condensada, esportiva, legível em tamanho grande.
+- **Inter (variável)**: texto corrido, legendas e interface.
+Regras: números grandes em Barlow; caixa alta só em rótulos curtos; quebra controlada e redução de tamanho com **piso** (nunca abaixo da legenda); acentos e `ç ã õ é ê` testados em cada cena; sem hifenização automática de números e unidades.
+As fontes entram como dependência de pacote (`@fontsource/barlow-condensed`, `@fontsource-variable/inter`) e precisam estar **embutidas** na exportação. Aprovar essa dependência antes de instalar.
+
+## 13. Paletas
+Quatro paletas predefinidas, escolhidas pelo usuário (não geradas). Contrastes calculados (WCAG, texto sobre fundo):
+| Paleta | Fundo | Texto | Apoio | Destaque | Texto / Apoio / Destaque |
+|---|---|---|---|---|---|
+| Noite Lima | #0B0F0C | #F1F5EF | #A7B5A9 | #C6F432 | 17,5 / 9,0 / 15,1 |
+| Papel e Tinta | #F4EFE6 | #14110F | #5E564D | #E4400F | 16,4 / 6,3 / **3,6** |
+| Asfalto | #17191C | #F2F0EA | #A9ADB3 | #FF8A1F | 15,5 / 7,8 / 7,5 |
+| Maré | #0A2540 | #F3F7FB | #A9BCD0 | #5BE0C3 | 14,4 / 8,0 / 9,5 |
+Regra de uso: o destaque de **Papel e Tinta (3,6:1)** só vale para texto grande (≥ 24 px na arte exportada, 3:1) e para gráficos, nunca para texto pequeno. Informação nunca depende só da cor (rótulo, forma ou posição também).
+
+## 14. Biblioteca de cenas e composições
+Componentes SVG reutilizáveis (`components/scenes/`): `SceneFrame` (formato, margens de segurança, assinatura), `BigNumber`, `UnitLabel`, `Eyebrow`, `Headline`, `Footnote` (período e base de dados), `MonthlyBars`, `CalendarGrid`, `StreakStrip`, `WeekProfile`, `HourProfile`, `MilestoneLine`, `ComparisonBars`.
+Modelos de composição (variar de verdade, mesma grade):
+1. **Número monumental:** um número que ocupa ~60% da altura, rótulo pequeno e contexto curto.
+2. **Barras do ano:** 12 colunas com mês de destaque anotado; meses sem cobertura desenhados como “sem dados”, não como zero.
+3. **Grade de calendário:** cada dia um quadrado; dias ativos preenchidos; legenda do que é o quê.
+4. **Linha de marcos:** progresso acumulado com marcos (500/1.000 km) e a data do cruzamento.
+5. **Perfil semanal/horário:** sete ou quatro colunas, líder destacado.
+6. **Dupla comparação:** dois períodos lado a lado só quando comparáveis, com janela explícita.
+7. **Encerramento:** frase editável, assinatura discreta removível.
+Cada cena declara o que exige e o que mostra em `evidence.limitations`; o rodapé pequeno sempre informa período e base (ex.: “tempo cronometrado”, “esteira inclusa”).
+
+## 15. Movimento
+Animação só quando ajuda a entender: entrada de número (contagem curta), crescimento de barras, avanço entre cenas. Duração ≤ 600 ms, easing suave, nada em loop. `prefers-reduced-motion` desliga tudo e mostra o estado final. A exportação PNG é sempre o estado final estático.
+
+## 16. Exportação e fidelidade
+- Cada cena é um **SVG autocontido** com fontes embutidas (base64 no próprio SVG) e tokens inline, rasterizado em `canvas` no tamanho exato (1080×1920, 1080×1350, 1080×1080), sem escala de dispositivo implícita.
+- A **prévia usa o mesmo SVG** que a exportação (uma só fonte de verdade), apenas reduzido por CSS.
+- Individual: um PNG por cena. Sequência: todas as cenas ativas, em ordem, com nomes `ritmo-wrapped-AAAA-NN-slug.png`. ZIP: escritor próprio, **método “armazenado”** (PNG já é comprimido), sem dependência.
+- Verificação obrigatória: dimensões exatas, texto dentro das margens, acentos, valores extremos (`0`, `12`, `3.456,78 km`), título curto e longo, meses sem dados e dados ausentes. Inspeção **visual real** dos PNGs, não só teste de dimensão. Isso exige um navegador automatizado (ver plano, decisão D2).
+- Nada de captura de tela da interface.
+
+## 17. Acessibilidade das cenas
+Cada prévia tem texto alternativo gerado da mesma descoberta (“Sua maior sequência foi de 9 dias, de 3 a 11 de março”); foco de teclado visível em toda a edição; contraste conforme a seção 13; texto essencial ≥ 30 px na arte; sem informação só por cor.

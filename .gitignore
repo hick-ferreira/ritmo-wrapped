@@ -1,0 +1,17 @@
+node_modules
+.nuxt
+.output
+dist
+.DS_Store
+*.log
+
+# Dados pessoais: nunca versionar exports reais
+activities.csv
+*.csv
+!tests/fixtures/**
+
+# Gerados pelos testes e2e e pelo build
+test-results/
+playwright-report/
+.output/
+.nuxt/

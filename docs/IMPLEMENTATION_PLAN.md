@@ -1,0 +1,133 @@
+# Plano incremental de implementação (revisado)
+
+Prioridade do produto: **narrativa inteligente + design excepcional + exportação fiel**. O painel numérico é apoio. Cada fase só termina com testes executados e resultado real informado.
+
+## Status
+| Fase | Tema | Status |
+|---|---|---|
+| 0 | Inspeção e plano | Concluída |
+| 1 | Fundação e modelo | Concluída (Nuxt 3, TS, Vitest, formatadores, datas) |
+| 2 | CSV real e importação | Concluída (importação do CSV real verificada em navegador, na Fase 6) |
+| 3 | Cálculos básicos | Concluída (resumo, destaques, períodos, comparação anual) |
+| 4 | **Motor de descobertas** | Concluída (22 regras; decisão de produto tomada: queda de ritmo é mostrada com o mesmo tratamento do ganho) |
+| 5 | **Sistema de design e cenas** | Concluída (verificada em navegador real) — P0 |
+| 6 | **Experiência da retrospectiva** | Concluída (fluxo verificado em navegador real) — P0 |
+| 7 | **Exportação PNG / sequência / ZIP** | Concluída (arquivos baixados e inspecionados) — P0 |
+| 8 | Transparência: “Meu ano” e “Evolução” | Concluída (números conferidos com Python independente) — P1 |
+| 9 | Persistência e privacidade | Concluída (verificada em navegador real) — P1 |
+| 10 | Qualidade final | Concluída, com ressalvas listadas na seção da Fase 10 |
+
+Regra de escopo mantida: nada de FIT/GPX, login, backend, publicação automática ou IA antes de CSV → cálculos → descobertas → cenas → exportação estarem estáveis. Mapas dependem de GPS e ficam fora (ver `PRODUCT_SPEC.md` §4).
+
+## Fases concluídas (resumo do que existe)
+- **0–1:** projeto Nuxt 3 SPA sem SSR; modelo `Activity` (inclui `timerTimeSeconds` e `indoor`); formatadores de distância, duração, ritmo `m:ss/km`, percentual; datas locais sem fuso; fixtures sintéticas.
+- **2:** `services/importers/` (decodificação, separador, mapeamento por sinônimos, estilo numérico por coluna, unidade inferida e confirmável, três tempos, natação em metros, reparo de aspas, duplicidades sinalizadas) e interface de importação com revisão, confirmação e cancelamento, só em memória. O formato real está documentado em `DATA_CONTRACT.md` §11.
+- **3:** `domain/statistics/` com filtros (escopo, esteira, janela), resumos com `counted/missing`, ritmo agregado, maior atividade, melhor ritmo médio, maior semana, série mensal com “sem cobertura”, cobertura do ano e comparação anual em janela equivalente. Conferido contra cálculo independente nos dados reais.
+
+## Fase 4 — Motor de descobertas (P0) — concluída
+Dependência: Fase 3. Sem novas dependências.
+Entregue em `domain/statistics/calendar.ts` e `domain/discoveries/`. Aprendizados da validação com dados reais, já incorporados: empate de dias da semana não é hábito; limiares relativos ao próprio histórico (retomada); uma atividade não é assunto de duas cenas; evidência fraca (evolução de ritmo) tem pontuação limitada; o roteiro cresce com o histórico.
+- **4a. Estatísticas adicionais** (`DATA_CONTRACT.md` §12): maior dia, sequências de dias e semanas, dia da semana, horário de início, retomada, marco acumulado, primeira corrida longa, elevação, evolução de ritmo por faixa de distância, equivalências ilustrativas. Funções puras com testes de referência calculados à mão.
+- **4b. Catálogo e seleção** (`domain/discoveries/`): tipo `Discovery`, uma regra por descoberta com dados mínimos, pontuação, diversidade por família, ordenação por papel narrativo, retrospectiva enxuta (mínimo 3), lista de descartes com motivo.
+- **Testes:** os perfis de `DATA_CONTRACT.md` §14 (vazio, uma corrida, poucas semanas, ano parcial, meses vazios, muitas curtas, poucas longas, regular, com esteira, sem distância, ano anterior não comparável); determinismo; `headline` coerente com `rawValue`; nenhum texto com emoji; nenhuma causalidade.
+**Pronto quando:** para cada perfil, a sequência gerada é válida, explicável e sem número inventado; descartes têm motivo.
+
+## Fase 5 — Sistema de design e cenas (P0)
+Dependências: Fase 4 (tipos de cena vêm das descobertas) e **decisão D1** (fontes).
+- Tokens (`VISUAL_SYSTEM.md` §11), fontes locais, quatro paletas validadas, grade e margens de segurança.
+- Biblioteca de componentes SVG e as sete composições (§14), cada uma recebendo uma `Discovery`.
+- **Galeria interna de QA visual** (rota de desenvolvimento) com dados extremos, textos longos, meses vazios e os três formatos, usada para inspeção.
+**Pronto quando:** toda descoberta do catálogo renderiza em Stories, feed e quadrado, nas quatro paletas, sem placeholder e sem texto cortado, conferido por inspeção visual.
+
+**Entregue e verificado (Fase 5):**
+- `design/tokens.ts` (formatos, margens de segurança, 4 paletas, tipografia), `design/text.ts` (medição, quebra sem órfã, ajuste de tamanho), `design/fonts.ts` (fontes locais embutidas no SVG), `design/scenes/` (`renderScene`: um SVG autocontido por descoberta, mesma fonte de verdade para prévia e PNG).
+- Gráficos como dados na própria `Discovery` (`chart`): meses, calendário (uma linha por mês), sequências, dia da semana, período do dia, marco acumulado, comparação e anel. O desenho nunca recalcula estatística.
+- Galeria `?qa=1` (somente em desenvolvimento, com banner permanente de DEMONSTRAÇÃO) e `scripts/qa/`: empacota as cenas e o Playwright mede, no navegador com as fontes reais, margens de segurança e sobreposição de texto em 1020 variações (5 conjuntos × descobertas × 3 formatos × 4 paletas + variantes de texto longo). Resultado final: 0 problemas.
+- Inspeção visual real de PNGs gerados revelou e corrigiu: número fora da margem, calendário ilegível, rótulos sobrepostos, órfãs na quebra de texto, perda do valor-síntese nas comparações.
+- Pendente para a Fase 7: rasterização SVG→PNG no app (o QA já rasteriza via canvas), ZIP e nomes de arquivo.
+
+## Fase 6 — Experiência da retrospectiva (P0)
+Dependência: Fase 5.
+- Visualizador sequencial em tela cheia: toque, clique, teclado, progresso acessível, animações sutis com `prefers-reduced-motion`.
+- Remover, reordenar e restaurar cenas; editar título, subtítulo e frase final; trocar paleta e formato; assinatura removível.
+- Estados de poucos dados e de dados insuficientes desenhados.
+- Ligação do fluxo: importar → escolher ano e escopo (esteira sim/não) → retrospectiva.
+**Pronto quando:** do CSV à retrospectiva completa em poucos passos, em desktop e celular, com prévia fiel.
+
+**Entregue e verificado (Fase 6):**
+- `domain/story/plan.ts` (puro, testado): ordem, remover/restaurar na posição de origem (nunca a última cena), mover entre as visíveis, edição só de textos (normalizados e limitados; números nunca editáveis).
+- `composables/useStory.ts` liga importação → motor (ano, esteira) → plano; trocar ano ou esteira reinicia o plano.
+- `components/story/Experience.vue`: visualizador com teclado (setas, Home, End), botões, toque (borda esquerda volta), pontos de progresso com `aria-current`, contador `aria-live`, tela cheia, transição sutil desligada com `prefers-reduced-motion`; painéis de aparência, textos, cenas e “origem e limitações”; “por que algumas descobertas não aparecem” lista os descartes com motivo; estado vazio desenhado; aviso quando o texto não cabe.
+- Verificado no Chromium com o CSV real: ano padrão, navegação por teclado e botões, remover/restaurar/mover, edição escapada (sem injeção de HTML), formato quadrado e assinatura, troca de ano e de esteira, “Apagar meus dados” voltando à importação, celular de 390 px sem rolagem horizontal, 0 requisições externas, 0 erros de console.
+- Pendente: o botão de baixar PNG é da Fase 7 (não há controle sem ação na tela).
+- **Cenas extras (pós-Fase 7):** o motor devolve `extras` (descobertas válidas cortadas por pontuação baixa ou limite de cenas; as redundantes não entram). A interface as lista em “Fora da retrospectiva”, com o motivo, e o botão “Adicionar” as insere já no ponto narrativo certo (`buildPlan`). Motivo: a queda de ritmo de 2026 era válida, mas perdia a vaga do papel “ritmo”; a seleção automática segue enxuta e a escolha final é do usuário.
+
+## Fase 7 — Exportação (P0)
+Dependências: Fase 6 e **decisão D2** (navegador automatizado para verificar).
+- SVG autocontido com fontes embutidas → PNG no tamanho exato; mesma fonte de verdade da prévia.
+- PNG individual; “preparar sequência”; ZIP com escritor próprio, método armazenado, sem dependência.
+- Testes: dimensões, nomes de arquivo, estrutura do ZIP (assinaturas e CRC), consistência prévia × arquivo, acentos, valores extremos; **inspeção visual real** dos PNGs.
+**Pronto quando:** os arquivos abrem corretamente, têm dimensão exata e podem ser compartilhados sem edição.
+
+**Entregue e verificado (Fase 7):**
+- `services/export/zip.ts` (ZIP armazenado, CRC-32, UTF-8, recusa nomes repetidos/com caminho), `files.ts` (nomes ASCII com posição e formato; leitura do IHDR do PNG), `png.ts` (SVG → canvas → PNG com checagem de dimensão em tempo de execução; download local).
+- Interface: “Baixar esta cena (PNG)”, “Preparar sequência completa” (lista com download individual) e “Baixar tudo em ZIP”. Alterar formato, paleta, assinatura, textos, ordem, ano ou esteira invalida a sequência preparada. Texto que não cabe bloqueia a exportação com mensagem.
+- Testes (214 no total): vetor padrão de CRC-32, leitor de ZIP independente (assinaturas, offsets, CRC, método 0, cabeçalho local = central), nomes, ordenação, IHDR.
+- Verificação no Chromium com o CSV real: 3 formatos com 1080×1920, 1080×1350 e 1080×1080 conferidos no cabeçalho; ZIP de 9 imagens aprovado por `unzip -t` e `zipfile.testzip()`; PNGs abertos e inspecionados; 0 requisições externas.
+- **Não verificado:** Safari e Firefox (fontes embutidas em SVG-imagem se comportam diferente entre motores; o código desenha duas vezes como mitigação, sem teste).
+- Coerência: o número grande do “longão” (valor de uma única atividade) usa 2 casas, igual à explicação (22,01). Decisão do usuário, aplicada na Fase 10.
+
+## Fase 8 — Transparência: “Meu ano” e “Evolução” (P1)
+Dependência: Fase 3 e componentes da Fase 5.
+- Seleção de ano e modalidade, KPIs com definição acessível e cobertura, gráfico mensal, distribuição por modalidade, melhor resultado com ressalva, limitações. Requisito do MVP do `CLAUDE.md`, mas apoio, não vitrine.
+**Pronto quando:** o painel reage aos filtros e todo número tem origem e definição visíveis.
+
+**Entregue e verificado (Fase 8):**
+- `domain/dashboard/build.ts` (puro): `buildMyYear` (8 indicadores com definição e cobertura; mês a mês com meses fora do arquivo como “sem dado”; distribuição por modalidade sem somar caminhada em “corrida”; melhor resultado rotulado como “encontrado nos dados importados”) e `buildEvolution` (totais por ano com cobertura, comparação anual só quando a janela está coberta, ritmo por faixa de distância com mínimo de 8 corridas por metade, sem esteira).
+- `periodInYear` (em `domain/statistics`): definição ÚNICA do período de análise, usada pelo motor e pelo painel. Corrige uma divergência real encontrada na verificação: o painel mostrava 5:01 → 5:34 e a retrospectiva 5:03 → 5:28 para a mesma análise. Há teste de consistência com corrida perto do ponto médio, e um teste de sensibilidade que prova que a definição antiga daria outro resultado.
+- Interface: abas “Retrospectiva” e “Painel” (a retrospectiva preserva ordem, remoções e textos ao alternar), sub-abas “Meu ano” e “Evolução” com setas do teclado, filtros de ano, modalidade e esteira, gráfico mensal em SVG com tabela alternativa, tabelas roláveis e focáveis no celular.
+- Conferido no Chromium com o CSV real contra um Python independente (2026, corrida): 314 atividades, 1.890,91 km, 162 dias, 171,7 h, média 6,0, maior 22,01, janeiro 206,3 km, ritmo 5:27; sem esteira: 309, 1.869,65 km, 161 dias. 0 requisições externas, 0 erros, sem rolagem horizontal da página no celular.
+- Achado: a linha de 04/02/2025 (“6x 840m …P. 1'15"”) tem aspas soltas no título; o leitor de CSV padrão do Python desloca as colunas e lê 192 km; o importador a repara e lê 3,41 km (17:24, 5:06), igual ao arquivo bruto.
+
+## Fase 9 — Persistência e privacidade (P1)
+- Decidir IndexedDB; “Apagar meus dados” com confirmação que de fato remove; documentar armazenamento; reimportação do mesmo arquivo detecta ids repetidos.
+**Pronto quando:** apagar remove tudo e a interface confirma o estado.
+
+**Entregue e verificado (Fase 9):**
+- **Decisão:** IndexedDB, **opcional e desligado por padrão** ("Lembrar neste navegador"). Sem a escolha, nada é gravado e nem o banco existe.
+- **Minimização:** só data/hora, modalidade, esteira, distância, tempos (decorrido, cronometrado, em movimento), ritmo médio e ganho de elevação. Não guarda título, frequência cardíaca, cadência, calorias, velocidade, avisos nem o CSV.
+- `services/storage/stored.ts` (puro, testado): conversão, validação de cada registro lido (corrompido é descartado e contado), versão do formato, união por id sem repetir, contrato de armazenamento com versão em memória. `idb.ts`: IndexedDB com gravação em uma única transação; a leitura nunca cria o banco.
+- Reimportação: o id vem do conteúdo (início, modalidade, distância, tempo), então o mesmo arquivo gera os mesmos ids. A revisão informa quantas atividades já estão salvas e deixa escolher entre somar sem repetir ou substituir.
+- "Apagar meus dados": confirmação, remove memória e banco, e **confere lendo de volta**. Desmarcar "Lembrar" também apaga.
+- `coverageOf` (importador) virou definição única, usada também para os dados salvos.
+- Verificado no Chromium com o CSV real, lendo o IndexedDB por fora: padrão sem banco; ao marcar, 1.142 registros sem nenhum campo sensível; recarregar e abrir dá os mesmos números do painel; reimportar o mesmo arquivo dá "1.142 de 1.142 já salvas", 0 novas, 0 duplicados; cancelar o apagar mantém tudo; confirmar remove o banco; 2 registros corrompidos são ignorados com aviso; 0 requisições externas, 0 erros.
+- Não coberto por teste automatizado no repositório: a camada `idb.ts` (precisa de navegador). Vai para `tests/e2e/` na Fase 10.
+
+## Fase 10 — Qualidade final (portão de saída)
+- Testes unitários e fluxo e2e essencial; revisão mobile e acessibilidade; revisão de segurança e privacidade (nenhum envio externo); `npm audit` avaliado; documentação e README atualizados; critérios do `CLAUDE.md` e do `PRODUCT_SPEC.md` §12 atendidos.
+
+**Resultado da Fase 10 (verificado):**
+- **e2e no repositório** (`tests/e2e/`, 15 testes, Playwright + servidor estático sem dependência, só dados sintéticos): importação e validação, arquivo estranho e vazio, mapeamento de coluna pelo usuário, navegação por teclado, formatos, PNG nas 3 dimensões (lidas do cabeçalho do arquivo), sequência e ZIP, bloqueio de texto que não cabe, números do painel contra valores calculados à mão, persistência e apagar, reimportação sem duplicar, ausência de requisições externas, acessibilidade básica e celular de 390 px. Provados sensíveis: um valor esperado errado reprova; uma requisição externa provocada é detectada.
+- **Privacidade imposta pelo navegador:** a versão publicada tem Política de Segurança de Conteúdo (`connect-src 'self'`, `img-src 'self' data: blob:`, `form-action 'none'`, `object-src 'none'`). Há teste que dispara `fetch` e imagem externos e confere a violação. `'unsafe-inline'` em script e estilo existe só porque o Nuxt injeta o bootstrap inline.
+- **Pacote de produção limpo:** a galeria de QA e os dados sintéticos (`dev/`) não entram mais no pacote (verificado por busca no código gerado).
+- **Contraste (fórmula WCAG):** interface com pior caso 6,4:1 (mínimo 4,5). Paletas dos cards: só o laranja do Papel e Tinta (3,64:1) fica abaixo de 4,5:1, e as cenas já o evitam em texto pequeno (`accentTextSafe: false`); não exige mudança.
+- **Mapeamento de colunas:** a tela deixa corrigir modalidade, data, distância, os três tempos e a subida (antes só a data).
+- **`npm audit` (18 achados: 15 moderados, 1 alto, 2 críticos):** todos em ferramentas de build e de teste (`vitest`/`tinypool`, `tar`, `svgo`/`cssnano`, servidor de desenvolvimento do Nuxt), nenhum no código que roda no navegador. Mitigação: usar apenas o site estático (`npm run generate`, pasta `.output/public`), nunca expor o servidor de desenvolvimento nem o `vitest` à rede. A correção exige saltos de versão maiores (Nuxt 4, Vitest 5) e fica como decisão separada; `npm audit fix --force` não foi executado.
+- **Build:** `nuxt build` e `nuxt generate` concluem sem erro (verificados numa cópia, porque o servidor de desenvolvimento do usuário bloqueia o build na pasta do projeto). Rode `npm run test:e2e` com o `npm run dev` parado.
+
+**Critérios de MVP do `CLAUDE.md`:** todos atendidos nos testes e no navegador, com estas ressalvas: acessibilidade verificada só por checagens automáticas e contraste (sem leitor de tela nem auditoria completa); celular só em janela de 390 px (sem aparelho real); PNG verificado só no Chromium (Safari e Firefox não testados); inspeção visual manual de uma amostra dos PNGs, o restante por dimensão e checagem geométrica.
+
+## Decisões pendentes (recomendação entre parênteses)
+- **D1 — Fontes locais:** adicionar `@fontsource/barlow-condensed` e `@fontsource-variable/inter` (OFL, sem rede em execução). *Recomendado.* Alternativa: fontes do sistema, com resultado visual e de exportação menos previsível.
+- **D2 — Verificação visual e e2e:** adicionar Playwright como dependência de desenvolvimento (baixa um navegador). *Recomendado*: é a única forma confiável de verificar PNGs e a interface com navegador de verdade, e hoje essa verificação não foi feita.
+- **D3 — ZIP:** escritor próprio sem dependência. *Decidido.*
+- **D4 — Sessões encadeadas:** manter atividades separadas e oferecer “maior dia” como descoberta própria, sem fundir por heurística. *Decidido, revisável.*
+- **D5 — Esteira:** incluída por padrão, marcada e filtrável; rótulo visível quando inclusa. *Decidido, revisável.*
+- **D6 — Equivalências:** só constantes verificáveis (maratona, circunferência da Terra), sempre rotuladas como ilustrativas. *Decidido.*
+
+## Riscos
+- Formato do CSV em outros idiomas/contas não verificado: manter mapeamento e confirmação.
+- Rasterização de SVG com fontes embutidas varia entre navegadores: verificar em navegador real.
+- Risco criativo: descobertas “interessantes” que o dado não sustenta. Mitigação: dados mínimos por regra, evidência e limitações obrigatórias, testes de não-causalidade.
+- Históricos pequenos podem gerar retrospectiva fraca: mitigação com limiares relativos e retrospectiva enxuta.
+- `npm audit` com vulnerabilidades transitivas das ferramentas de desenvolvimento: avaliar na Fase 10.

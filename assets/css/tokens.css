@@ -1,0 +1,9 @@
+/* Espelho dos tokens de design/tokens.ts para a interface (docs/VISUAL_SYSTEM.md §11–13).
+   As cenas exportáveis usam design/tokens.ts; este arquivo serve só à interface ao redor. */
+:root {
+  --rw-space: 8px;
+  --rw-noite-lima-bg: #0B0F0C; --rw-noite-lima-ink: #F1F5EF; --rw-noite-lima-muted: #A7B5A9; --rw-noite-lima-accent: #C6F432;
+  --rw-papel-bg: #F4EFE6; --rw-papel-ink: #14110F; --rw-papel-muted: #5E564D; --rw-papel-accent: #E4400F;
+  --rw-asfalto-bg: #17191C; --rw-asfalto-ink: #F2F0EA; --rw-asfalto-muted: #A9ADB3; --rw-asfalto-accent: #FF8A1F;
+  --rw-mare-bg: #0A2540; --rw-mare-ink: #F3F7FB; --rw-mare-muted: #A9BCD0; --rw-mare-accent: #5BE0C3;
+}

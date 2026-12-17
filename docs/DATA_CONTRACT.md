@@ -1,0 +1,195 @@
+# Data contract — importação e estatísticas
+
+## 1. Regra de origem
+O CSV do Garmin Connect é a fonte inicial. O formato real deve ser inspecionado com um arquivo de exemplo antes de fechar o mapeamento. Não assumir nomes fixos de cabeçalhos.
+
+> **Status:** o formato foi inspecionado com um export real em pt-BR (mais de mil atividades em três anos). As descobertas estão na seção 11 e já orientam o importador. Outros idiomas, contas e versões do Garmin **não foram verificados**: a etapa de mapeamento e confirmação continua obrigatória.
+
+## 2. Pipeline
+1. Ler arquivo localmente.
+2. Detectar encoding e separador com fallback explícito.
+3. Normalizar nomes de cabeçalho.
+4. Mapear colunas reconhecidas.
+5. Mostrar preview.
+6. Validar linhas e converter unidades.
+7. Produzir relatório de erros/avisos.
+8. Confirmar importação.
+9. Normalizar para modelo interno.
+10. Calcular estatísticas em funções puras.
+
+## 3. Modelo interno sugerido
+```ts
+type Activity = {
+  id: string;
+  source: "garmin-csv";
+  externalId?: string;
+  name?: string;
+  rawType?: string;
+  normalizedType: "run" | "trail_run" | "walk" | "hike" | "ride" | "strength" | "swim" | "other" | "unknown";
+  indoor?: boolean; // esteira/indoor: distância costuma ser estimada
+  startDate: string; // ISO-8601 normalizado; definir política de fuso
+  distanceMeters?: number;
+  elapsedTimeSeconds?: number; // coluna "Tempo transcorrido": início ao fim, com pausas
+  timerTimeSeconds?: number;   // coluna "Tempo": cronômetro rodando; base do ritmo do Garmin
+  movingTimeSeconds?: number;  // coluna "Tempo em movimento": exclui paradas
+  averagePaceSecondsPerKm?: number;
+  averageSpeedMetersPerSecond?: number;
+  averageHeartRateBpm?: number;
+  maxHeartRateBpm?: number;
+  averageCadenceSpm?: number;
+  elevationGainMeters?: number;
+  caloriesKcal?: number;
+  availableMetrics: string[];
+  warnings: string[];
+  rawRowIndex: number;
+};
+```
+
+O modelo foi ajustado após inspecionar o CSV real (acréscimo de `timerTimeSeconds` e `indoor`). Não criar campos que não possam ser sustentados pelo arquivo.
+
+## 4. Unidades e conversões
+- Distância interna: metros.
+- Tempo: segundos.
+- Ritmo: segundos por quilômetro.
+- Velocidade: metros por segundo.
+- Frequência cardíaca: bpm.
+- Elevação: metros.
+- Energia: kcal, quando a fonte fornecer esse dado.
+
+Não converter km para metros se o arquivo já estiver em metros. Validar plausibilidade sem descartar valores automaticamente sem aviso.
+
+## 5. Tempo e ritmo
+- Distinguir duração total e tempo em movimento.
+- Se o CSV fornecer ritmo diretamente, validar a unidade e a coerência, sem confiar cegamente no texto.
+- Se for necessário derivar ritmo: `paceSecondsPerKm = timeSeconds / (distanceMeters / 1000)`, usando uma definição de tempo documentada.
+- Ritmo de corrida deve ser apresentado como `m:ss/km`.
+- Não usar velocidade em km/h como substituto do ritmo sem conversão.
+- Não usar dados agregados para alegar recordes de distância que exigem amostras de percurso.
+
+## 6. Cobertura e período
+Calcular:
+- data mínima e máxima;
+- anos com atividades;
+- meses com dados;
+- dias cobertos, se possível;
+- modalidades presentes.
+
+Um ano é “completo” apenas se a cobertura puder ser estabelecida com confiança. Não assumir que a primeira e última atividade provam cobertura integral do ano.
+
+## 7. Regras para estatísticas
+- Filtrar corrida antes de calcular distância de corrida.
+- Outras modalidades aparecem em indicadores próprios ou em um total multiesportivo explicitamente rotulado.
+- Não somar quilômetros de caminhada, ciclismo e corrida em um indicador chamado “quilômetros corridos”.
+- Média de ritmo por período deve ser calculada a partir de tempo e distância agregados válidos, não como média simples de ritmos de atividades com durações diferentes.
+- Dias ativos: contar datas locais distintas com atividades elegíveis.
+- Mês de maior volume: agrupar por mês local, somar apenas distâncias elegíveis.
+- Maior atividade: usar distância, desde que a distância esteja disponível e válida.
+- Sem dado = indisponível, não zero.
+- Se atividade tiver distância zero ou inválida, excluir de métricas dependentes de distância e explicar o motivo.
+- Datas inválidas devem ser sinalizadas para revisão.
+- Duplicação incerta deve ser mostrada como aviso, não apagada automaticamente.
+
+## 8. Recordes e melhores esforços
+Com resumo CSV:
+- É possível identificar a maior distância registrada e a melhor média de ritmo entre atividades elegíveis, com ressalvas.
+- Não é possível garantir recorde exato de 1 km/5 km/10 km sem amostras adequadas de percurso ou dados de voltas.
+- Usar linguagem “melhor resultado encontrado no arquivo importado”.
+- Não equiparar ritmo médio de uma atividade longa a um recorde de distância menor.
+
+## 9. Comparações
+- Preferir períodos de duração equivalente.
+- Comparar ano contra ano somente se os dados necessários estiverem presentes.
+- Identificar claramente períodos parciais.
+- Se valor anterior = 0 ou ausente, não calcular percentual.
+- Fórmula percentual: `(novo - anterior) / anterior * 100`, apenas quando a comparação for válida.
+
+## 10. Testes mínimos
+Criar fixtures sintéticas com:
+- cabeçalhos reconhecidos e não reconhecidos;
+- vírgula decimal;
+- datas inválidas;
+- colunas opcionais ausentes;
+- atividades de várias modalidades;
+- atividades duplicadas e semelhantes;
+- anos parciais;
+- ritmo e distância coerentes/incoerentes;
+- importação repetida.
+
+Testar valores conhecidos manualmente. Testes não devem depender de dados pessoais reais.
+
+## 11. Formato real inspecionado (Garmin Connect, pt-BR)
+Fatos verificados em um export real; cada um tem teste de regressão sintético.
+- **Codificação e separador:** UTF-8, vírgula, campos entre aspas. Detectar sempre, com fallback explícito para Windows-1252.
+- **Aspas não escapadas:** títulos de treinos intervalados contêm `"` literais (ex.: minutos e segundos como `4'34"`), o que quebra parsers padrão. Linhas com contagem de colunas errada são reparadas com separador tolerante (a aspa só fecha o campo se for seguida de vírgula ou fim de linha), marcadas com aviso; se não houver reparo, a linha é ignorada com motivo. Nunca descartar em silêncio.
+- **Estilo numérico por coluna:** `"5.21"` é decimal com ponto e `"1,315"` é milhar com vírgula. Inferir por coluna, com evidência; ambiguidade em coluna crítica bloqueia até o usuário escolher.
+- **Unidade da distância não está no cabeçalho:** inferir pela coerência com tempo e ritmo e **sempre pedir confirmação**. Limitação: se distância e ritmo estiverem ambos em milhas, a inferência confunde com km.
+- **Natação:** distância em **metros** e ritmo por 100 m. Nunca converter esse ritmo para “por km” nem aplicar a unidade das demais modalidades.
+- **“Velocidade média”** traz **ritmo** (`m:ss`) em corridas; aceitar apenas se coerente com tempo e distância (tolerância 15%).
+- **Três tempos distintos:** `Tempo` = cronometrado (base do ritmo do Garmin), `Tempo transcorrido` = decorrido, `Tempo em movimento` = em movimento. Em treinos intervalados diferem muito; usar o tempo errado deslocou o ritmo em ~16%.
+- **Ausente:** `--`. Nunca vira zero. Distância `0.00` em treino de força significa “não se aplica”.
+- **Data:** `AAAA-MM-DD HH:mm:ss`, horário local do relógio, sem fuso. Ordem dia/mês inferida só com evidência.
+- **Cadência:** a coluna chama-se “Cadência bicicleta média” mas traz passos/min em corridas; só é aceita para modalidades a pé.
+- **Esteira:** tipo “Corrida em esteira”; entra em corrida com `indoor = true` e pode ser filtrada.
+- **Sessões encadeadas:** aquecimento, parte principal e desaquecimento aparecem como atividades separadas, às vezes com títulos que sugerem o encadeamento. **Não** fundir automaticamente; ver “maior dia” (§12).
+- **Colunas ricas não usadas:** potência, oscilação vertical, tempo de contato, voltas etc. ficam fora até haver necessidade de produto.
+- **Sem GPS:** o CSV de resumo não tem coordenadas, trajetos nem parciais.
+
+## 12. Estatísticas derivadas para descobertas
+Funções puras em `domain/statistics/`, todas sobre o recorte (ano, escopo, esteira) escolhido e com `counted/missing` explícitos.
+| Estatística | Regra | Dados mínimos | Limitações |
+|---|---|---|---|
+| Maior dia | soma de distância por dia local; vence o maior | ≥ 1 dia com ≥ 2 atividades com distância | é soma de sessões; rotular como “no dia”, não “corrida” única |
+| Maior semana | soma por semana (segunda a domingo) | ≥ 1 semana | semanas nas pontas do período podem ser parciais |
+| Sequência de dias | maior série de dias locais consecutivos com atividade elegível | série ≥ 3 | só afirma o que está no arquivo |
+| Sequência de semanas | maior série de semanas consecutivas com ≥ 1 corrida | série ≥ 4 | idem |
+| Dia da semana | contagem de corridas por dia da semana local | ≥ 20 corridas e o líder ≥ 1,3× a média uniforme | descreve hábito observado, não preferência |
+| Horário de início | faixa do horário de início (madrugada < 6h, manhã 6–12h, tarde 12–18h, noite ≥ 18h) | ≥ 20 corridas | horário do relógio, local; sem fuso |
+| Retomada | intervalo ≥ 21 dias sem atividade elegível **e ≥ 4× o intervalo típico (mediana) do próprio histórico**, entre duas atividades do arquivo | ≥ 10 atividades e ≥ 1 intervalo | “sem atividades registradas”: pode haver treinos não exportados; nunca atribuir causa (lesão, viagem) |
+| Marco acumulado | data em que a distância acumulada do ano cruza 500/1.000/1.500/… km | cruzamento ocorre no ano | acumulado do recorte escolhido |
+| Primeira corrida longa | primeira corrida do ano com distância ≥ 10 / 21,0975 / 42,195 km | ≥ 1 | “primeira do ano nos dados”, não primeira da vida |
+| Ganho de elevação | soma de “Subida total” | ≥ 50% das corridas com o dado; esteira excluída | indisponível ≠ zero; mostrar a cobertura |
+| Evolução de ritmo | ritmo agregado (tempo cronometrado ÷ distância) na mesma faixa de distância (4,5–5,5; 9,5–10,5; 20–22,5 km), 1ª vs. 2ª metade do período (ponto médio do período coberto); a **mediana dos ritmos individuais precisa apontar para o mesmo lado** | ≥ 8 corridas por metade, sem esteira, diferença ≥ 2% | diferença **observada** e sem causa; terreno, clima, esforço e tipo de treino não são controlados, por isso a pontuação tem teto baixo (68) e vale para queda e para ganho |
+| Equivalências | distância total ÷ constante (maratona 42,195 km; circunferência da Terra no equador 40.075 km) | total ≥ 0,5 × constante | **ilustrativas**, com a constante visível; nada de rotas entre cidades (distância aproximada e arbitrária) |
+
+Comparações anuais e melhor ritmo médio seguem as seções 8 e 9.
+Comparação anual: só vale quando o arquivo começa **antes** de 1º de janeiro do ano anterior (ou nele); como o arquivo só prova que existem atividades a partir da primeira, não se presume cobertura anterior.
+Empates: quando mais de uma atividade tem a mesma distância máxima, vence a mais antiga e a limitação cita as demais.
+
+## 13. Contrato de uma descoberta
+```ts
+type NarrativeRole = "abertura" | "escala" | "ritmo" | "destaque" | "descoberta" | "consistencia" | "encerramento";
+type Discovery = {
+  id: string;                        // estável e único, ex.: "longest-run"
+  role: NarrativeRole;
+  family: string;                    // diversidade: "distance" | "time" | "calendar" | "streak" | "pace" | "compare" | "curiosity"
+  title: string;                     // curto e memorável
+  headline: { value: string; unit?: string }; // número principal já formatado
+  rawValue: number | string;         // valor verificável, sem formatação
+  explanation: string;               // significado, sem inferir saúde/emoção/causa
+  visual: "big-number" | "monthly-bars" | "calendar-grid" | "streak-strip" | "week-profile" | "hour-profile" | "milestone-line" | "comparison-bars" | "progress-ring";
+  evidence: {
+    metric: string;                  // o que foi medido e com qual definição
+    timeBasis?: "timer" | "moving" | "elapsed";
+    period: { from: string; to: string };
+    activitiesUsed: number;
+    activitiesExcluded: number;
+    sourceColumns: string[];         // colunas do CSV de onde veio
+  };
+  limitations: string[];             // sempre exibíveis ao usuário
+  score: number;                     // 0–100: relevância para este corredor
+  confidence: "alta" | "media";      // "baixa" não é exibida
+};
+type DiscardedDiscovery = { id: string; reason: string }; // por que não aparece
+```
+Campo interno `subjectActivityIds` (opcional): atividades que a cena destaca. Duas cenas do núcleo **não podem destacar a mesma atividade** (a de maior pontuação fica; a outra é descartada com motivo).
+Regras: sem dados mínimos a descoberta **não existe**; valores formatados vêm só dos formatadores; texto sem emoji; `headline` e `rawValue` precisam concordar (testado); duas descobertas da mesma `family` não ocupam o núcleo da sequência.
+
+## 14. Limiares e perfis de teste
+Limiares são relativos ao histórico quando possível (ex.: “líder ≥ 1,3× a média”) e absolutos só para evitar ruído (ex.: mínimo de corridas). Perfis obrigatórios nos testes do motor, todos sintéticos: histórico vazio; uma única corrida; poucas semanas; ano parcial; meses sem atividade; muitas corridas curtas; poucas corridas longas; histórico grande e regular; histórico com esteira misturada; atividades sem distância; ano anterior não comparável.
+Validação com o arquivo real acontece localmente, fora da suíte de testes, e nunca é versionada.
+
+### Seleção (implementada em `domain/discoveries/select.ts`)
+- Pontuação mínima 40; no máximo uma descoberta por `family`; no máximo 2 por papel narrativo; uma atividade não é o assunto de duas cenas.
+- **Roteiro adaptativo:** o núcleo tem `⌈n/3⌉` cenas (n = atividades elegíveis), entre 1 e 7; mais abertura e encerramento. Uma única corrida gera 3 cenas; um ano regular, 9.
+- Ordem final pelos papéis (`ROLE_ORDER`), depois por pontuação, depois por id (determinístico, independe da ordem de entrada).
+- Cada descarte devolve `{ id, reason }`.
