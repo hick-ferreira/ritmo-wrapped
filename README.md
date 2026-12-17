@@ -104,3 +104,8 @@ npm run build        # build de produção
 - `npm run test:e2e`: gera o site estático e roda os testes de ponta a ponta (Playwright, dados sintéticos). Pare o `npm run dev` antes, porque os dois usam a pasta `.nuxt`. Para testar uma pasta já gerada: `E2E_ROOT=<pasta> npx playwright test`.
 - Publicação: `npm run generate` e publicar `.output/public` em qualquer hospedagem estática. Não rode o servidor de desenvolvimento em produção. A versão publicada inclui uma Política de Segurança de Conteúdo que impede qualquer requisição para outra origem.
 - `npm audit` aponta vulnerabilidades em ferramentas de build e de teste (não no código que roda no navegador); veja `docs/IMPLEMENTATION_PLAN.md`, Fase 10.
+
+## Versão publicada
+- Endereço: https://hick-ferreira.github.io/ritmo-wrapped/ (GitHub Pages, site estático; o CSV continua sendo lido só no seu navegador).
+- Para atualizar: `scripts/deploy-pages.sh`. Ele constrói numa cópia temporária, recusa publicar se houver CSV ou código de demonstração no pacote e envia somente a branch `gh-pages`.
+- O repositório é público: o `.gitignore` impede o envio de qualquer `.csv` (exceto as fixtures sintéticas de teste). Confira com `git status` antes de cada commit.
