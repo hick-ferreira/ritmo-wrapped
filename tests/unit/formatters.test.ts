@@ -72,7 +72,7 @@ describe('inteiros e variação percentual', () => {
   })
   it('percentual com sinal', () => {
     expect(formatPercentChange(120, 100)).toBe('+20,0%')
-    expect(formatPercentChange(80, 100)).toBe('-20,0%')
+    expect(formatPercentChange(80, 100)).toBe('\u221220,0%') // sinal de menos tipográfico, não hífen
   })
   it('sem percentual quando o anterior é zero ou ausente', () => {
     expect(formatPercentChange(50, 0)).toBe(UNAVAILABLE)

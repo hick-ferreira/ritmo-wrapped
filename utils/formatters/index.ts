@@ -85,5 +85,6 @@ export function formatPercentChange(
   if (!valid(current) || !valid(previous) || previous === 0) return UNAVAILABLE
   const pct = ((current - previous) / previous) * 100
   const sign = pct > 0 ? '+' : ''
-  return `${sign}${nf(decimals, decimals).format(pct)}%`
+  // Sinal de menos tipográfico (U+2212): o hífen parece traço curto em tipografia condensada.
+  return `${sign}${nf(decimals, decimals).format(pct).replace('-', '\u2212')}%`
 }

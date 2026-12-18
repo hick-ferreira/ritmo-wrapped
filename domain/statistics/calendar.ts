@@ -213,6 +213,17 @@ export function paceEvolution(
 // ---------- equivalências ilustrativas ----------
 export const MARATHON_METERS = 42_195
 export const EARTH_EQUATOR_METERS = 40_075_000
+/** Altura oficial do Monte Everest (medição conjunta China–Nepal, 2020): 8.848,86 m. */
+export const EVEREST_METERS = 8848.86
+
+/** Quebra uma duração em dias inteiros e horas arredondadas (23h30 ou mais vira o dia seguinte). */
+export function daysAndHours(seconds: number): { days: number; hours: number } | undefined {
+  if (!isPositiveFinite(seconds)) return undefined
+  let days = Math.floor(seconds / 86_400)
+  let hours = Math.round((seconds - days * 86_400) / 3_600)
+  if (hours === 24) { days += 1; hours = 0 }
+  return { days, hours }
+}
 
 export type Equivalence = { id: 'marathons' | 'earth'; value: number; constantMeters: number; constantLabel: string }
 

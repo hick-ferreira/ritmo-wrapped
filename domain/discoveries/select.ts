@@ -1,5 +1,5 @@
 import { buildContext, type Ctx } from './context'
-import { CLOSING_RULE, CORE_RULES, OPENING_RULE } from './rules'
+import { CLOSING_RULE, CORE_RULES, OPENING_RULE, closingComplement } from './rules'
 import { ROLE_ORDER, type DiscardedDiscovery, type Discovery, type DiscoveryInput, type DiscoveryResult, type ExtraDiscovery } from './types'
 
 const MIN_SCORE = 40
@@ -56,7 +56,18 @@ export function selectDiscoveries(input: DiscoveryInput): DiscoveryResult {
   }
 
   const roleIndex = (d: Discovery) => ROLE_ORDER.indexOf(d.role)
-  const ordered = [...open, ...core.sort((a, b) => roleIndex(a) - roleIndex(b) || b.score - a.score || a.id.localeCompare(b.id)), ...close]
+  const body = [...open, ...core.sort((a, b) => roleIndex(a) - roleIndex(b) || b.score - a.score || a.id.localeCompare(b.id))]
+  // A mesma curiosidade não aparece em dois cards: a cena "equivalência" já ocupa a de distância; depois vale a primeira na ordem da sequência.
+  const shown = new Set<string>(body.some((d) => d.id === 'equivalence') ? ['distance-eq'] : [])
+  const deduped = body.map((d) => {
+    if (!d.complement) return d
+    if (shown.has(d.complement.key)) { const { complement: _drop, ...rest } = d; return rest as Discovery }
+    shown.add(d.complement.key)
+    return d
+  })
+  // O encerramento fecha com a primeira curiosidade que ainda não foi usada (pode não haver nenhuma).
+  const closed = close.map((d) => ({ ...d, complement: closingComplement(ctx, shown) }))
+  const ordered = [...deduped, ...closed]
 
   const notes: string[] = []
   if (ctx.partialYear) notes.push(`Período parcial: o arquivo cobre de ${ctx.period.from.split('-').reverse().join('/')} a ${ctx.period.to.split('-').reverse().join('/')} em ${ctx.year}.`)

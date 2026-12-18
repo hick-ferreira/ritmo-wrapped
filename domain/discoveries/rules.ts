@@ -1,15 +1,15 @@
 import type { Activity } from '../activities/types'
 import { isPositiveFinite } from '../activities/validation'
 import {
-  DAY_PART_LABEL, DISTANCE_BUCKETS, aggregatePace, biggestDay, biggestWeek, busiestMonth, compareYearOverYear,
-  elevationSummary, equivalences, fastestAveragePace, firstLongRun, longestActivity, longestDayStreak,
+  DAY_PART_LABEL, DISTANCE_BUCKETS, aggregatePace, biggestDay, biggestWeek, busiestMonth, compareYearOverYear, filterActivities, summarize,
+  EVEREST_METERS, MARATHON_METERS, daysAndHours, elevationSummary, equivalences, fastestAveragePace, firstLongRun, longestActivity, longestDayStreak,
   longestGap, longestWeekStreak, milestoneCrossings, monthlySeries, paceEvolution, startTimeProfile,
   weekdayProfile,
 } from '../statistics'
-import { addDays, dayKey, daysBetween, formatDayMonth, monthName, weekdayName, weekStartKey } from '../../utils/dates'
+import { addDays, dayKey, daysBetween, formatDayMonth, formatDayMonthShort, monthName, weekdayName, weekStartKey } from '../../utils/dates'
 import { formatHours, formatInteger, formatKm, formatKmValue, formatPace, formatPercentChange } from '../../utils/formatters'
 import { COL, baseLimitations, confidenceFor, type Ctx, type Rule, type RuleResult } from './context'
-import type { Discovery } from './types'
+import type { Complement, Discovery } from './types'
 
 const MONTH_LABELS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const WEEKDAY_LABELS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom']
@@ -30,6 +30,34 @@ function km(meters: number): string {
   return formatKmValue(meters, meters < 10_000 ? 2 : meters < 100_000 ? 1 : 0)
 }
 
+/** "44,8" (uma casa) ou "132" (inteiro quando o valor já é grande): nunca falsa precisão. */
+function approx(value: number): string {
+  return value >= 100 ? formatInteger(Math.round(value)) : new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value)
+}
+
+/** Distância total em maratonas (42,195 km). Só a partir de 1 maratona: abaixo disso a frase não impressiona nem informa. */
+export function marathonComplement(totalMeters: number | undefined): Complement | undefined {
+  if (totalMeters === undefined || totalMeters < MARATHON_METERS) return undefined
+  return { key: 'distance-eq', text: `\u2248 ${approx(totalMeters / MARATHON_METERS)} maratonas`, tag: 'ILUSTRATIVO' }
+}
+
+/** Tempo cronometrado em dias e horas seguidos. Só a partir de 1 dia: abaixo disso o número em horas já basta. */
+export function clockComplement(seconds: number | undefined): Complement | undefined {
+  if (seconds === undefined || seconds < 86_400) return undefined
+  const dh = daysAndHours(seconds)!
+  const days = `${formatInteger(dh.days)} ${dh.days === 1 ? 'dia' : 'dias'}`
+  const seguidos = dh.hours === 0 && dh.days === 1 ? 'seguido' : 'seguidos'
+  return { key: 'time-days', text: dh.hours === 0 ? `${days} ${seguidos} de relógio` : `${days} e ${formatInteger(dh.hours)} h seguidos de relógio`, tag: 'CONVERSÃO' }
+}
+
+/** Subida acumulada comparada com a altura do Everest. Só a partir de 25% dele. */
+export function everestComplement(meters: number | undefined): Complement | undefined {
+  if (meters === undefined || meters < EVEREST_METERS * 0.25) return undefined
+  const ratio = meters / EVEREST_METERS
+  const text = ratio < 1 ? `\u2248 ${formatInteger(Math.round(ratio * 100))}% da altura do Everest` : `\u2248 ${approx(ratio)} vezes a altura do Everest`
+  return { key: 'elevation-eq', text, tag: 'ILUSTRATIVO' }
+}
+
 type Draft = Omit<Discovery, 'evidence' | 'limitations' | 'confidence'> & {
   metric: string; used: number; excluded: number; cols: string[]; timeBasis?: Discovery['evidence']['timeBasis']
   limits?: string[]; period?: { from: string; to: string }
@@ -43,7 +71,11 @@ function make(ctx: Ctx, d: Draft): RuleResult {
   const { metric, used, excluded, cols, timeBasis, limits, period, ...rest } = d
   return {
     ...rest, confidence,
-    evidence: { metric, timeBasis, period: period ?? ctx.period, activitiesUsed: used, activitiesExcluded: excluded, sourceColumns: cols },
+    evidence: {
+      metric, timeBasis, period: period ?? ctx.period, scope: ctx.scopeName,
+      indoor: !ctx.includeIndoor ? 'excluida' : ctx.summary.indoorCount > 0 ? 'incluida' : 'nenhuma',
+      activitiesUsed: used, activitiesExcluded: excluded, sourceColumns: cols,
+    },
     limitations: [...(limits ?? []), ...baseLimitations(ctx)],
   }
 }
@@ -70,7 +102,8 @@ const totalDistance: Rule = {
       headline: { value: km(t.value), unit: 'km' }, rawValue: t.value, visual: 'big-number', score: 80,
       explanation: `Soma da distância de ${formatInteger(t.counted)} atividades em ${formatInteger(ctx.summary.activeDays)} dias.`,
       metric: 'Soma das distâncias das atividades elegíveis', used: t.counted, excluded: t.missing, cols: [COL.distance, COL.type, COL.date],
-      limits: [`Escopo: ${ctx.scopeName}.`],
+      limits: [`Escopo: ${ctx.scopeName}.`, ...(marathonComplement(t.value) ? ['Equivalência ilustrativa: maratona = 42,195 km.'] : [])],
+      complement: marathonComplement(t.value),
     })
   },
 }
@@ -87,6 +120,7 @@ const timeTotal: Rule = {
       explanation: `Tempo cronometrado somado de ${formatInteger(t.counted)} atividades.`,
       metric: 'Soma do tempo cronometrado ("Tempo" do Garmin)', timeBasis: 'timer', used: t.counted, excluded: t.missing, cols: [COL.timer],
       limits: ['Tempo cronometrado: não é o tempo decorrido nem o tempo em movimento.'],
+      complement: clockComplement(t.value),
     })
   },
 }
@@ -102,7 +136,8 @@ const elevation: Rule = {
       headline: { value: formatInteger(e.meters), unit: 'm de subida' }, rawValue: e.meters, visual: 'big-number', score: 45,
       explanation: `Soma da subida total de ${formatInteger(e.counted)} atividades ao ar livre.`,
       metric: 'Soma de "Subida total" (esteira excluída)', used: e.counted, excluded: e.eligible - e.counted, cols: [COL.elevation],
-      limits: ['Altitude vem do relógio e pode variar de aparelho para aparelho.'],
+      limits: ['Altitude vem do relógio e pode variar de aparelho para aparelho.', ...(everestComplement(e.meters) ? [`Equivalência ilustrativa: Monte Everest = ${new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2 }).format(EVEREST_METERS)} m (medição de 2020). A subida acumulada de várias corridas não é uma escalada contínua.`] : [])],
+      complement: everestComplement(e.meters),
     })
   },
 }
@@ -159,17 +194,31 @@ const monthlyRhythm: Rule = {
     const withData = series.filter((m) => isPositiveFinite(m.distanceMeters))
     if (withData.length < 3) return `só ${withData.length} mês(es) com distância (mínimo 3)`
     const best = busiestMonth(series)!
-    const avg = withData.reduce((s, m) => s + m.distanceMeters!, 0) / withData.length
+    // Mês parcial = o arquivo cobre só parte dele. Ele aparece marcado e NÃO entra na média (compararia 16 dias com 30).
+    const partialOf = (month: number): string | undefined => {
+      const start = `${ctx.year}-${String(month).padStart(2, '0')}-01`
+      const end = addDays(month === 12 ? `${ctx.year + 1}-01-01` : `${ctx.year}-${String(month + 1).padStart(2, '0')}-01`, -1)!
+      if (ctx.period.to >= start && ctx.period.to < end) return `até ${formatDayMonthShort(ctx.period.to)}`
+      if (ctx.period.from > start && ctx.period.from <= end) return `a partir de ${formatDayMonthShort(ctx.period.from)}`
+      return undefined
+    }
+    const partials = new Map(series.map((m) => [m.month, partialOf(m.month)] as const).filter(([, p]) => p !== undefined))
+    const complete = withData.filter((m) => !partials.has(m.month))
+    const base = complete.length >= 2 ? complete : withData
+    const avg = base.reduce((s, m) => s + m.distanceMeters!, 0) / base.length
     const contrast = best.distanceMeters! / avg
     const name = monthName(best.month)!
     return make(ctx, {
       id: 'monthly-rhythm', role: 'ritmo', family: 'calendar', title: `${cap(name)} foi o seu mês`,
       headline: { value: km(best.distanceMeters!), unit: 'km' }, rawValue: best.distanceMeters!, visual: 'monthly-bars',
       score: contrast < 1.1 ? 50 : clamp(65 + (contrast - 1) * 40, 0, 90),
-      explanation: `${cap(name)} teve o maior volume do período: ${formatKm(best.distanceMeters!, 1)}. A média dos ${withData.length} meses com dados foi ${formatKm(avg, 1)}.`,
+      explanation: `${cap(name)} teve o maior volume do período: ${formatKm(best.distanceMeters!, 1)}. A média dos ${base.length} meses ${base === complete ? 'completos' : 'com dados'} foi ${formatKm(avg, 1)}.`,
       metric: 'Distância somada por mês local', used: ctx.withDistance.length, excluded: ctx.acts.length - ctx.withDistance.length, cols: [COL.distance, COL.date],
-      limits: ['Meses fora do período do arquivo aparecem como "sem dados", não como zero.'],
-      chart: { kind: 'months', highlight: best.month, months: series.map((m) => ({ month: m.month, label: MONTH_LABELS[m.month - 1]!, meters: m.distanceMeters, status: m.status })) },
+      limits: [
+        'Meses fora do período do arquivo aparecem como "sem dados", não como zero.',
+        ...[...partials].map(([m, p]) => `${cap(monthName(m)!)} tem dados só ${p}: mês parcial, fora da média.`),
+      ],
+      chart: { kind: 'months', highlight: best.month, averageMeters: avg, months: series.map((m) => ({ month: m.month, label: MONTH_LABELS[m.month - 1]!, meters: m.distanceMeters, status: m.status, ...(partials.get(m.month) ? { partial: partials.get(m.month) } : {}) })) },
     })
   },
 }
@@ -445,16 +494,66 @@ const yearOverYear: Rule = {
     const w = c.window!
     const [wf, wt] = [`${ctx.year}-${w.from}`, `${ctx.year}-${w.to}`]
     const abs = Math.abs(c.distancePercent)
+    // Ano anterior inteiro (a janela comparável pode ser só parte dele): evita ler o total do mesmo período como o do ano.
+    const prevFull = summarize(filterActivities(ctx.input.activities, { year: c.previousYear, scope: ctx.input.scope, includeIndoor: ctx.includeIndoor })).distanceMeters.value
+    const windowIsWholeYear = w.to === '12-31'
+    // A diferença sai dos valores JÁ ARREDONDADOS que aparecem no card (1.952 − 1.891 = 61), para quem subtrai na tela chegar no mesmo número.
+    const diffKm = Math.abs(Math.round(prev.value! / 1000) - Math.round(cur.value! / 1000))
+    const pctText = formatPercentChange(cur.value, prev.value)
+    const diffText = diffKm === 0 ? `${pctText}, diferença menor que 1 km` : `${pctText}, cerca de ${formatInteger(diffKm)} km ${cur.value! < prev.value! ? 'a menos' : 'a mais'}`
+    const short = windowIsWholeYear ? '' : ` até ${formatDayMonthShort(wt)}`
+    // Diferença observada de frequência x tamanho médio: só quando algum dos dois mudou ao menos 10% e há amostra nos dois lados.
+    const [nC, nP] = [c.current!.distanceMeters.counted, c.previous!.distanceMeters.counted]
+    const [aC, aP] = [c.current!.averageDistanceMeters, c.previous!.averageDistanceMeters]
+    const moved = (x: number, y: number) => Math.abs(x - y) / y >= 0.1
+    const noun = ctx.scopeName === 'Corrida' ? 'corridas' : 'atividades'
+    const kmAvg = (m: number) => formatKmValue(m, 1)
+    const complement: Complement | undefined = nC >= 5 && nP >= 5 && aC !== undefined && aP !== undefined && (moved(nC, nP) || moved(aC, aP))
+      ? { key: 'yoy-mix', text: `${formatInteger(nC)} ${noun} de ${kmAvg(aC)} km em média contra ${formatInteger(nP)} de ${kmAvg(aP)} km`, tag: 'OBSERVADO' }
+      : undefined
     return make(ctx, {
       id: 'year-over-year', role: 'ritmo', family: 'compare', title: `${ctx.year} contra ${c.previousYear}`,
-      headline: { value: formatPercentChange(cur.value, prev.value) }, rawValue: c.distancePercent, visual: 'comparison-bars',
+      headline: { value: formatPercentChange(cur.value, prev.value), unit: 'em distância' }, rawValue: c.distancePercent, visual: 'comparison-bars',
       score: abs < 2 ? 55 : abs >= 10 ? 85 : 78,
-      explanation: `De ${formatDayMonth(wf)} a ${formatDayMonth(wt)}, ${formatKm(cur.value!, 0)} em ${ctx.year} contra ${formatKm(prev.value!, 0)} em ${c.previousYear} no mesmo intervalo.`,
+      explanation: windowIsWholeYear
+        ? `${formatKm(cur.value!, 0)} em ${ctx.year} contra ${formatKm(prev.value!, 0)} em ${c.previousYear} (${diffText}).`
+        : `De ${formatDayMonth(wf)} a ${formatDayMonth(wt)}, ${formatKm(cur.value!, 0)} em ${ctx.year} contra ${formatKm(prev.value!, 0)} em ${c.previousYear} no mesmo intervalo (${diffText}).${prevFull !== undefined ? ` O ano inteiro de ${c.previousYear} somou ${formatKm(prevFull, 0)}.` : ''}`,
       metric: 'Distância total em janelas de mesma duração (mesmo mês/dia nos dois anos)', used: cur.counted, excluded: cur.missing, cols: [COL.distance, COL.date],
-      limits: [`Janela comparada: ${formatDayMonth(wf)} a ${formatDayMonth(wt)} nos dois anos.`, 'Compara volume; não diz nada sobre esforço, desempenho ou saúde.'],
-      chart: { kind: 'compare', a: { label: String(c.previousYear), value: prev.value!, text: formatKm(prev.value!, 0) }, b: { label: String(ctx.year), value: cur.value!, text: formatKm(cur.value!, 0) } },
+      limits: [`Janela comparada: ${formatDayMonth(wf)} a ${formatDayMonth(wt)} nos dois anos.`, 'Compara volume; não diz nada sobre esforço, desempenho ou saúde.', ...(complement ? ['Média de distância entre as atividades com distância válida; é uma diferença observada, sem causa atribuída.'] : [])],
+      complement,
+      chart: {
+        kind: 'compare',
+        a: { label: `${c.previousYear}${short}`, value: prev.value!, text: formatKm(prev.value!, 0) },
+        b: { label: `${ctx.year}${short}`, value: cur.value!, text: formatKm(cur.value!, 0) },
+        ...(!windowIsWholeYear && prevFull !== undefined ? { reference: { label: `${c.previousYear} ano todo`, value: prevFull, text: formatKm(prevFull, 0) } } : {}),
+      },
     })
   },
+}
+
+/** Placar do ano: só números que as outras cenas já calculam (nada novo, nada estimado). */
+function scoreboardCells(ctx: Ctx) {
+  const t = total(ctx)
+  const longest = ctx.acts.reduce((m, a) => (isPositiveFinite(a.distanceMeters) && a.distanceMeters > m ? a.distanceMeters : m), 0)
+  const cells: { value: string; unit?: string; label: string }[] = []
+  if (t.value !== undefined) cells.push({ value: km(t.value), unit: 'km', label: 'percorridos' })
+  cells.push({ value: formatInteger(ctx.acts.length), label: ctx.acts.length === 1 ? 'atividade' : 'atividades' })
+  cells.push({ value: formatInteger(ctx.summary.activeDays), label: ctx.summary.activeDays === 1 ? 'dia com atividade' : 'dias com atividade' })
+  if (longest > 0 && ctx.acts.length >= 2) cells.push({ value: formatKmValue(longest, 2), unit: 'km', label: 'maior atividade' })
+  return cells
+}
+
+/**
+ * Uma curiosidade para fechar o placar, escolhida entre as que ainda NÃO apareceram em outro card
+ * (`shown`): a mesma equivalência nunca se repete na sequência.
+ */
+export function closingComplement(ctx: Ctx, shown: ReadonlySet<string>): Complement | undefined {
+  const options = [
+    clockComplement(ctx.summary.timerTimeSeconds.counted >= 5 ? ctx.summary.timerTimeSeconds.value : undefined),
+    marathonComplement(total(ctx).value),
+    everestComplement(elevationSummary(ctx.acts).coverage >= 0.5 ? elevationSummary(ctx.acts).meters : undefined),
+  ]
+  return options.find((o): o is Complement => !!o && !shown.has(o.key))
 }
 
 const closing: Rule = {
@@ -464,6 +563,7 @@ const closing: Rule = {
     return make(ctx, {
       id: 'closing', role: 'encerramento', family: 'closing', title: 'Esse foi o meu ano correndo',
       headline: { value: String(ctx.year) }, rawValue: ctx.year, visual: 'big-number', score: 100,
+      chart: { kind: 'scoreboard', cells: scoreboardCells(ctx) },
       explanation: t.value !== undefined
         ? `${formatInteger(ctx.acts.length)} atividades, ${formatKm(t.value, 0)} e ${formatInteger(ctx.summary.activeDays)} dias com atividade.`
         : `${formatInteger(ctx.acts.length)} atividades em ${formatInteger(ctx.summary.activeDays)} dias.`,

@@ -10,15 +10,30 @@ export type VisualHint =
 
 /** Dados do gráfico de uma cena; o desenho nunca recalcula estatísticas. */
 export type ChartData =
-  | { kind: 'months'; months: { month: number; label: string; meters?: number; status: 'ok' | 'no-activities' | 'outside-coverage' }[]; highlight?: number }
+  /** `partial`: texto curto quando o arquivo cobre só parte do mês (ex.: "até 16/12"). `averageMeters`: média dos meses completos. */
+  | { kind: 'months'; months: { month: number; label: string; meters?: number; status: 'ok' | 'no-activities' | 'outside-coverage'; partial?: string }[]; highlight?: number; averageMeters?: number }
   | { kind: 'calendar'; from: string; to: string; activeDays: string[] }
   /** Sequência de unidades (dias ou semanas) no período; `start`/`length` marcam a série destacada. */
   | { kind: 'streak'; unit: 'dia' | 'semana'; flags: boolean[]; start: number; length: number }
   | { kind: 'week'; labels: string[]; counts: number[]; highlight: number }
   | { kind: 'daypart'; labels: string[]; counts: number[]; highlight: number }
   | { kind: 'milestone'; points: { day: string; cumulativeMeters: number }[]; marks: { thresholdMeters: number; day: string }[] }
-  | { kind: 'compare'; a: { label: string; value: number; text: string }; b: { label: string; value: number; text: string } }
+  /** `reference`: terceira barra só de referência (ex.: ano anterior inteiro), desenhada sem destaque. */
+  | { kind: 'compare'; a: { label: string; value: number; text: string }; b: { label: string; value: number; text: string }; reference?: { label: string; value: number; text: string } }
   | { kind: 'ring'; value: number; label: string }
+  /** Placar de encerramento: números já calculados em outras cenas, lado a lado (2 a 4 células). */
+  | { kind: 'scoreboard'; cells: { value: string; unit?: string; label: string }[] }
+
+/**
+ * Linha de complemento do número principal do card (uma conversão, uma equivalência ilustrativa ou uma diferença observada).
+ * `key` evita a mesma curiosidade em dois cards da mesma retrospectiva.
+ */
+export type Complement = {
+  key: string
+  text: string
+  /** Natureza do complemento, sempre visível no card. */
+  tag: 'ILUSTRATIVO' | 'CONVERSÃO' | 'OBSERVADO'
+}
 
 /** Contrato documentado em docs/DATA_CONTRACT.md §13. */
 export type Discovery = {
@@ -36,12 +51,17 @@ export type Discovery = {
     metric: string
     timeBasis?: 'timer' | 'moving' | 'elapsed'
     period: { from: string; to: string }
+    /** Recorte de modalidades (ex.: "Corrida"). Aparece no rodapé do card. */
+    scope: string
+    /** Esteira: 'incluida' (há atividades em esteira no recorte), 'excluida' (filtrada pelo usuário) ou 'nenhuma'. */
+    indoor: 'incluida' | 'excluida' | 'nenhuma'
     activitiesUsed: number
     activitiesExcluded: number
     sourceColumns: string[]
   }
   limitations: string[]
   chart?: ChartData
+  complement?: Complement
   /** Atividades (ids) que a cena destaca; duas cenas do núcleo não destacam a mesma atividade. */
   subjectActivityIds?: string[]
   /** 0–100: relevância para este corredor. */

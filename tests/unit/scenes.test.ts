@@ -32,6 +32,13 @@ describe('tokens', () => {
 
 describe('quebra de texto', () => {
   const m = heuristicMeasurer
+  it('artigo de uma letra nunca fica sozinho no fim da linha ("O" + "ano")', () => {
+    const text = 'Frase longa o bastante para encher a linha até quase o limite exato, e. O ano inteiro somou muito'
+    for (let w = 300; w <= 900; w += 20) {
+      const lines = wrap(text, w, 40, 'text', 400, m).lines
+      for (const l of lines.slice(0, -1)) expect(l.trimEnd(), `largura ${w}`).not.toMatch(/(^|[\s\u00A0])[OAEoaeÀà]$/u)
+    }
+  })
   it('nunca perde palavras', () => {
     const text = 'Uma frase razoavelmente longa para quebrar em várias linhas sem perder nada'
     expect(wrap(text, 400, 40, 'text', 400, m).lines.join(' ').replace(/\u00A0/g, ' ')).toBe(text)
@@ -142,5 +149,126 @@ describe('cenas: todas as descobertas × formatos × paletas', () => {
     const d = sets[0]!.all[0]!
     expect(renderScene(d, { format: 'feed', palette: 'noite-lima', signature: false }).svg).not.toContain('RITMO WRAPPED')
     expect(renderScene(d, { format: 'feed', palette: 'noite-lima' }).svg).toContain('RITMO WRAPPED')
+  })
+})
+
+// ---------- Incremento de clareza dos cards ----------
+describe('clareza dos cards exportados', () => {
+  const rica = sets.find((x) => x.s.id === 'rica')!
+  const byId = (id: string) => rica.all.find((x) => x.id === id)!
+  const draw = (id: string, format: FormatId = 'story') => renderScene(byId(id), { format, palette: 'noite-lima', measure: heuristicMeasurer })
+  const textOf = (svg: string) => [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!.replace(/&amp;/g, '&')).join(' | ')
+
+  it('rodapé: recorte e período curto, sem a definição técnica da métrica', () => {
+    for (const d of rica.all) {
+      const t = textOf(draw(d.id).svg)
+      expect(t, d.id).toContain(`${d.evidence.scope} · `)
+      expect(t, d.id).toMatch(/\d{1,2}[\s\u00A0](jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)/) // espaço inseparável entre número e mês
+      expect(t, d.id).not.toContain(d.evidence.metric)
+      expect(t.includes('com esteira'), d.id).toBe(d.evidence.indoor === 'incluida')
+    }
+  })
+
+  it('o rodapé diz o que NÃO é esteira: filtrada pelo usuário aparece como "sem esteira"', () => {
+    const d = { ...byId('total-distance'), evidence: { ...byId('total-distance').evidence, indoor: 'excluida' as const } }
+    expect(textOf(renderScene(d, { format: 'story', palette: 'mare', measure: heuristicMeasurer }).svg)).toContain('sem esteira')
+  })
+
+  it('grades têm legenda: o que é cada cor', () => {
+    const cal = textOf(draw('consistency').svg)
+    expect(cal).toContain('dia com atividade')
+    expect(cal).toContain('dia sem atividade')
+    const streakId = rica.all.find((x) => x.chart?.kind === 'streak')?.id
+    expect(streakId).toBeTruthy()
+    const st = textOf(draw(streakId!).svg)
+    expect(st).toMatch(/maior sequência: \d+ (semanas|dias)/)
+  })
+
+  it('mês parcial: asterisco no rótulo e nota "dados só até" no rodapé do gráfico; média desenhada', () => {
+    const m = byId('monthly-rhythm')
+    const t = textOf(draw('monthly-rhythm').svg)
+    const partial = (m.chart as { months: { label: string; partial?: string }[] }).months.filter((x) => x.partial)
+    expect(partial.length).toBeGreaterThan(0)
+    for (const p of partial) { expect(t).toContain(`${p.label}*`); expect(t).toContain(`${p.label}: dados só ${p.partial}`) }
+    expect(t).toMatch(/média \d/)
+    expect(draw('monthly-rhythm').svg).toContain('stroke-dasharray') // contorno tracejado da barra parcial e linha da média
+  })
+
+  it('dias da semana: toda barra mostra a sua contagem', () => {
+    const w = byId('weekday-habit')
+    const t = textOf(draw('weekday-habit').svg).split(' | ')
+    for (const c of (w.chart as { counts: number[] }).counts) expect(t, `contagem ${c}`).toContain(String(c))
+  })
+
+  it('comparação anual: barra do ano anterior inteiro quando cabe; senão o texto continua informando o total', () => {
+    const y = byId('year-over-year')
+    expect((y.chart as { reference?: unknown }).reference).toBeTruthy()
+    expect(textOf(draw('year-over-year', 'story').svg)).toContain('ano todo')
+    for (const f of formats) {
+      const s = draw('year-over-year', f)
+      expect(s.overflow, f).toBe(false)
+      if (!textOf(s.svg).includes('ano todo')) expect(y.explanation, f).toContain('O ano inteiro')
+    }
+  })
+
+  it('o sinal de menos do percentual é o tipográfico (U+2212), nunca o hífen', () => {
+    for (const d of rica.all) if (/^[+\u2212-]\d/.test(d.headline.value)) expect(d.headline.value).not.toMatch(/^-/)
+  })
+})
+
+// ---------- Incremento 2: complementos e placar de encerramento ----------
+describe('números criativos nos cards', () => {
+  const rica = sets.find((x) => x.s.id === 'rica')!
+  const plain = (svg: string) => [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!).join(' ').replace(/\u00A0/g, ' ').replace(/&amp;/g, '&')
+  const withComplement = rica.all.filter((d) => d.complement)
+
+  it('o conjunto de QA exercita complementos e o placar', () => {
+    expect(withComplement.length).toBeGreaterThan(0)
+    expect(rica.all.some((d) => d.chart?.kind === 'scoreboard')).toBe(true)
+  })
+
+  it('o complemento aparece inteiro, junto do selo da sua natureza, em todos os formatos em que cabe', () => {
+    for (const d of withComplement) for (const f of formats) {
+      const sc = renderScene(d, { format: f, palette: 'noite-lima', measure: heuristicMeasurer })
+      expect(sc.overflow, `${d.id}/${f}`).toBe(false)
+      const t = plain(sc.svg)
+      if (t.includes(d.complement!.tag)) expect(t, `${d.id}/${f}`).toContain(d.complement!.text.replace(/\s+/g, ' '))
+      else expect(f, `${d.id}: só o formato mais apertado pode dispensar a linha`).toBe('square')
+    }
+  })
+
+  it('story e feed sempre mostram o complemento (só o quadrado pode dispensá-lo)', () => {
+    for (const d of withComplement) for (const f of ['story', 'feed'] as const) {
+      expect(plain(renderScene(d, { format: f, palette: 'mare', measure: heuristicMeasurer }).svg), `${d.id}/${f}`).toContain(d.complement!.tag)
+    }
+  })
+
+  it('placar: ano, cada número com sua unidade e rótulo; a frase de explicação não repete os mesmos números', () => {
+    const closing = rica.all.find((d) => d.id === 'closing')!
+    const cells = (closing.chart as { cells: { value: string; unit?: string; label: string }[] }).cells
+    for (const f of formats) {
+      const sc = renderScene(closing, { format: f, palette: 'asfalto', measure: heuristicMeasurer })
+      const t = plain(sc.svg)
+      expect(t, f).toContain(closing.headline.value)
+      for (const c of cells) { expect(t, `${f}/${c.label}`).toContain(c.value); expect(t, `${f}/${c.label}`).toContain(c.label); if (c.unit) expect(t).toContain(c.unit) }
+      expect(t, f).not.toContain(closing.explanation) // a explicação segue no texto alternativo, mas o placar já diz tudo
+      expect(sc.alt, f).toContain(closing.explanation)
+      expect(sc.overflow, f).toBe(false)
+    }
+  })
+
+  it('subtítulo editado pelo usuário volta a aparecer no encerramento', () => {
+    const closing = rica.all.find((d) => d.id === 'closing')!
+    expect(plain(renderScene(closing, { format: 'story', palette: 'mare', subtitle: 'Obrigado a quem correu comigo', measure: heuristicMeasurer }).svg)).toContain('Obrigado a quem correu comigo')
+  })
+
+  it('o placar cabe com título longo digitado e com 2, 3 e 4 células', () => {
+    const closing = rica.all.find((d) => d.id === 'closing')!
+    const cells = (closing.chart as { cells: { value: string; unit?: string; label: string }[] }).cells
+    for (const n of [2, 3, 4]) for (const f of formats) {
+      const d = { ...closing, chart: { kind: 'scoreboard' as const, cells: cells.slice(0, n) } }
+      const sc = renderScene(d, { format: f, palette: 'noite-lima', title: 'Esse foi o meu ano correndo e eu quero mostrar para todo mundo', measure: heuristicMeasurer })
+      expect(sc.overflow, `${n} células/${f}`).toBe(false)
+    }
   })
 })

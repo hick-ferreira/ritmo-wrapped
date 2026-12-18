@@ -124,3 +124,14 @@ export function formatDayMonth(key: string): string {
 export function hourOf(iso: string): number | undefined {
   return parseLocalIso(iso)?.hour
 }
+
+const MONTH_ABBR = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+/** "1 jan a 16 dez 2026" (mesmo ano) ou "11 jun 2024 a 16 dez 2026". Entradas: chaves de dia "AAAA-MM-DD". */
+export function formatShortRange(from: string, to: string): string {
+  const f = parseLocalIso(`${from}T00:00:00`), t = parseLocalIso(`${to}T00:00:00`)
+  if (!f || !t) return ''
+  const a = `${f.day} ${MONTH_ABBR[f.month - 1]}`, b = `${t.day} ${MONTH_ABBR[t.month - 1]}`
+  return f.year === t.year ? `${a} a ${b} ${t.year}` : `${a} ${f.year} a ${b} ${t.year}`
+}
+/** "16/12" a partir de uma chave de dia. */
+export const formatDayMonthShort = (key: string): string => `${key.slice(8, 10)}/${key.slice(5, 7)}`

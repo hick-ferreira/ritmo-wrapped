@@ -145,7 +145,16 @@ Modelos de composição (variar de verdade, mesma grade):
 5. **Perfil semanal/horário:** sete ou quatro colunas, líder destacado.
 6. **Dupla comparação:** dois períodos lado a lado só quando comparáveis, com janela explícita.
 7. **Encerramento:** frase editável, assinatura discreta removível.
-Cada cena declara o que exige e o que mostra em `evidence.limitations`; o rodapé pequeno sempre informa período e base (ex.: “tempo cronometrado”, “esteira inclusa”).
+Cada cena declara o que exige e o que mostra em `evidence.limitations`.
+
+**Clareza dos dados nos cards (regras):**
+- **Rodapé do card:** só o que situa o número, no formato `Corrida · 1 jan a 16 dez 2026 · com esteira` (recorte, período curto e esteira só quando há atividade em esteira; "sem esteira" quando o usuário filtrou). A definição técnica da métrica (`evidence.metric`) não vai no card; fica no painel "Origem e limitações".
+- **Mês parcial:** mês que o arquivo cobre só em parte aparece com contorno tracejado, asterisco no rótulo e nota "* dez: dados só até 16/12", e fica fora da média. Um mês parcial nunca é desenhado como mês completo.
+- **Grades têm legenda** (o que é cada cor) e **gráficos de barras rotulam valores**: contagem em todas as barras dos dias da semana (inclusive "0", que é dado verdadeiro) e, nos meses, o maior, o menor (quando não colide com outro texto) e a linha de média.
+- **Comparação de períodos:** os dois lados usam a mesma janela e dizem qual é (`2026 até 16/12`). Quando a janela é só parte do ano anterior, o ano anterior inteiro aparece como terceira barra tracejada (de referência) e na frase; se não couber no formato (quadrado), a barra cai e a frase mantém o valor. A diferença escrita sai dos valores já arredondados que aparecem no card, para quem subtrai na tela chegar no mesmo número.
+- **Complemento do número:** uma linha em tipografia de exibição logo abaixo do número principal, com o selo da natureza em caixa alta (`ILUSTRATIVO`, `CONVERSÃO` ou `OBSERVADO`). Se não couber no formato, a linha sai (o quadrado é o primeiro a dispensá-la) antes de qualquer outro elemento; a informação nunca é cortada.
+- **Placar de encerramento:** o ano em destaque e, abaixo, 2 a 4 números em duas colunas, todos no mesmo tamanho (o maior em que o mais largo cabe na coluna), com unidade ao lado e rótulo embaixo. A primeira célula tem filete de destaque. A frase de explicação não é desenhada (repetiria os números; segue no texto alternativo) e volta a aparecer se o usuário editar o subtítulo.
+- **Tipografia:** o sinal de menos é o tipográfico (U+2212), nunca o hífen; número e artigo de uma letra ficam presos à palavra seguinte para nenhuma linha terminar com eles.
 
 ## 15. Movimento
 Animação só quando ajuda a entender: entrada de número (contagem curta), crescimento de barras, avanço entre cenas. Duração ≤ 600 ms, easing suave, nada em loop. `prefers-reduced-motion` desliga tudo e mostra o estado final. A exportação PNG é sempre o estado final estático.

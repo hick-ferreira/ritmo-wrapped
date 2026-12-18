@@ -171,16 +171,34 @@ type Discovery = {
     metric: string;                  // o que foi medido e com qual definição
     timeBasis?: "timer" | "moving" | "elapsed";
     period: { from: string; to: string };
+    scope: string;                   // recorte de modalidades (ex.: "Corrida"); vai no rodapé do card
+    indoor: "incluida" | "excluida" | "nenhuma"; // esteira no recorte; "incluida" só se houver atividade em esteira
     activitiesUsed: number;
     activitiesExcluded: number;
     sourceColumns: string[];         // colunas do CSV de onde veio
   };
   limitations: string[];             // sempre exibíveis ao usuário
+  complement?: {                     // uma linha sob o número principal do card; opcional
+    key: string;                     // evita a mesma curiosidade em dois cards da sequência
+    text: string;                    // ex.: "≈ 44,8 maratonas" · "7 dias e 4 h seguidos de relógio"
+    tag: "ILUSTRATIVO" | "CONVERSÃO" | "OBSERVADO"; // natureza, sempre visível no card
+  };
   score: number;                     // 0–100: relevância para este corredor
   confidence: "alta" | "media";      // "baixa" não é exibida
 };
 type DiscardedDiscovery = { id: string; reason: string }; // por que não aparece
 ```
+**Complementos (`complement`)** — só com constante verificável ou aritmética direta dos dados; nada de narrativa:
+| Cartão | Frase | Regra | Selo |
+|---|---|---|---|
+| Total de distância | `≈ N maratonas` (distância ÷ 42,195 km) | total ≥ 1 maratona | ILUSTRATIVO |
+| Tempo cronometrado | `D dias e H h seguidos de relógio` (segundos ÷ 86.400, horas arredondadas) | tempo ≥ 1 dia e ≥ 5 atividades com tempo | CONVERSÃO |
+| Subida | `≈ P% da altura do Everest` ou `≈ N vezes…` (÷ 8.848,86 m, medição de 2020) | subida ≥ 25% do Everest e cobertura ≥ 50% | ILUSTRATIVO |
+| Comparação anual | `N corridas de X km em média contra M de Y km` (mesma janela nos dois anos) | ≥ 5 atividades com distância em cada lado e mudança ≥ 10% em quantidade ou média | OBSERVADO |
+A mesma curiosidade (`key`) **nunca aparece em dois cards**: a cena "equivalência" ocupa a de distância; depois vale o primeiro card da sequência. O encerramento escolhe a primeira curiosidade ainda não usada (relógio → maratonas → Everest) e fica sem nenhuma se todas já apareceram. O limite de cada constante vai em `limitations` (por exemplo, "a subida acumulada de várias corridas não é uma escalada contínua").
+
+**Placar de encerramento** (`chart.kind = "scoreboard"`, 2 a 4 células): quilômetros percorridos · atividades · dias com atividade · maior atividade (esta só com 2 ou mais atividades). Cada célula repete um número que outras cenas já calculam; nenhuma célula é criada sem dado (sem distância, o placar tem só atividades e dias).
+
 Campo interno `subjectActivityIds` (opcional): atividades que a cena destaca. Duas cenas do núcleo **não podem destacar a mesma atividade** (a de maior pontuação fica; a outra é descartada com motivo).
 Regras: sem dados mínimos a descoberta **não existe**; valores formatados vêm só dos formatadores; texto sem emoji; `headline` e `rawValue` precisam concordar (testado); duas descobertas da mesma `family` não ocupam o núcleo da sequência.
 

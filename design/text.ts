@@ -31,7 +31,8 @@ export type Wrapped = { lines: string[]; width: number }
 
 /** Quebra em palavras sem cortar nada. Palavra maior que a largura fica sozinha (e é sinalizada por `width`). */
 export function wrap(text: string, maxWidth: number, size: number, role: FontRole, weight: number, measure: Measurer, ls = 0, balance = true): Wrapped {
-  const words = text.replace(/(\d) (?=[\p{L}%])/gu, '$1\u00A0').split(/ +/).filter(Boolean)
+  // Número gruda na unidade ("61 km") e artigo/preposição de uma letra gruda na palavra seguinte ("O ano"), para nenhuma linha terminar com eles.
+  const words = text.replace(/(\d) (?=[\p{L}%])/gu, '$1\u00A0').replace(/(^|[\s\u00A0(])([OAEoaeÀà]) (?=\p{L})/gu, '$1$2\u00A0').split(/ +/).filter(Boolean)
   const lines: string[] = []
   let cur = ''
   for (const w of words) {

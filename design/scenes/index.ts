@@ -1,8 +1,8 @@
 import type { Discovery, NarrativeRole } from '../../domain/discoveries/types'
-import { formatDayMonth } from '../../utils/dates'
+import { formatShortRange } from '../../utils/dates'
 import { esc, fitWrapped, heuristicMeasurer, type Measurer } from '../text'
 import { FORMATS, LAYOUT, PALETTES, TYPE, FONT_STACK, type FormatId, type PaletteId } from '../tokens'
-import { MIN_HERO, bigNumber, r, renderChartHero, txt, type HeroCtx } from './charts'
+import { MIN_HERO, bigNumber, complementBlock, r, renderChartHero, txt, type HeroCtx } from './charts'
 
 export type SceneOptions = {
   format: FormatId
@@ -32,8 +32,25 @@ const EYEBROW: Record<NarrativeRole, string> = {
 
 const hash = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)
 
-/** Uma cena = um SVG autocontido, na dimensão final. A prévia e o PNG exportado usam exatamente este SVG. */
+/**
+ * Uma cena = um SVG autocontido, na dimensão final. A prévia e o PNG exportado usam exatamente este SVG.
+ * Itens opcionais (linha de complemento e barra de referência) saem, nessa ordem, se não couberem no formato;
+ * o texto continua informando os valores, então nada essencial se perde.
+ */
 export function renderScene(d: Discovery, o: SceneOptions): Scene {
+  const full = renderSceneOnce(d, o)
+  if (!full.overflow) return full
+  const variants: Discovery[] = []
+  if (d.complement) variants.push({ ...d, complement: undefined })
+  if (d.chart?.kind === 'compare' && d.chart.reference) variants.push({ ...d, complement: undefined, chart: { ...d.chart, reference: undefined } })
+  for (const v of variants) {
+    const s = renderSceneOnce(v, o)
+    if (!s.overflow) return s
+  }
+  return variants.length ? renderSceneOnce(variants.at(-1)!, o) : full
+}
+
+function renderSceneOnce(d: Discovery, o: SceneOptions): Scene {
   const fmt = FORMATS[o.format]
   const pal = PALETTES[o.palette]
   const measure = o.measure ?? heuristicMeasurer
@@ -48,22 +65,28 @@ export function renderScene(d: Discovery, o: SceneOptions): Scene {
   // ----- textos -----
   const title = o.title ?? d.title
   const explanation = o.subtitle ?? d.explanation
-  const period = `${formatDayMonth(d.evidence.period.from)} a ${formatDayMonth(d.evidence.period.to)} de ${d.evidence.period.to.slice(0, 4)}`
-  const indoor = d.limitations.some((l) => l.includes('esteira')) ? ' · esteira inclusa' : ''
-  const foot = fitWrapped(`${period}${indoor} · ${d.evidence.metric}`, innerW, TYPE.footnote, TYPE.footnote, 3, 'text', 400, measure)
+  // Rodapé do card: só o que situa o número (recorte, período, esteira). A definição técnica da métrica fica no painel ("Origem e limitações").
+  const indoor = d.evidence.indoor === 'incluida' ? ' · com esteira' : d.evidence.indoor === 'excluida' ? ' · sem esteira' : ''
+  const foot = fitWrapped(`${d.evidence.scope} · ${formatShortRange(d.evidence.period.from, d.evidence.period.to)}${indoor}`, innerW, TYPE.footnote, TYPE.footnote, 3, 'text', 400, measure)
   const footH = foot.lines.length * TYPE.footnote * 1.35
 
   const maxTitle = special ? TYPE.title[o.format] * 1.1 : TYPE.title[o.format]
   const maxExplLines = o.format === 'story' ? 8 : o.format === 'feed' ? 6 : 5
-  const minHero = MIN_HERO[d.visual === 'big-number' && special ? 'big-number' : d.visual] ?? 300
+  const minHero = d.chart?.kind === 'scoreboard' ? 440 : d.chart?.kind === 'compare' && d.chart.reference ? 520 : MIN_HERO[d.visual === 'big-number' && special ? 'big-number' : d.visual] ?? 300
   const headerH = 70
+  // O placar já é a explicação do encerramento (a frase repetiria os mesmos números); se o usuário editar o subtítulo, ele aparece.
+  const drawExpl = !(d.chart?.kind === 'scoreboard' && o.subtitle === undefined)
+  const compSize = o.format === 'story' ? 46 : o.format === 'feed' ? 42 : 38
+  const comp = d.complement ? fitWrapped(d.complement.text, innerW, compSize, 30, 2, 'display', 600, measure) : undefined
+  const compH = comp ? comp.lines.length * comp.size * 1.12 + 10 + 30 : 0
+  const gaps = 2 + (drawExpl ? 1 : 0) + (comp ? 1 : 0)
 
   // Reduz título e explicação até o herói ter altura mínima (nunca corta texto).
   let tSize = maxTitle, eSize = TYPE.explanation.max
   let tFit = fitWrapped(title, innerW, tSize, TYPE.title.min, 3, 'display', 700, measure)
   let eFit = fitWrapped(explanation, innerW, eSize, TYPE.explanation.min, maxExplLines, 'text', 400, measure)
-  const heightsFor = () => ({ t: tFit.lines.length * tFit.size * 1.0, e: eFit.lines.length * eFit.size * LAYOUT.lineHeight })
-  const avail = () => bottom - top - headerH - footH - gap * 3 - heightsFor().t - heightsFor().e
+  const heightsFor = () => ({ t: tFit.lines.length * tFit.size * 1.0, e: drawExpl ? eFit.lines.length * eFit.size * LAYOUT.lineHeight : 0 })
+  const avail = () => bottom - top - headerH - footH - gap * gaps - heightsFor().t - heightsFor().e - compH
   let overflow = false
   while (avail() < minHero) {
     if (tSize > TYPE.title.min + 8) { tSize -= 8; tFit = fitWrapped(title, innerW, tSize, TYPE.title.min, 3, 'display', 700, measure) }
@@ -76,12 +99,15 @@ export function renderScene(d: Discovery, o: SceneOptions): Scene {
 
   // ----- posições (de cima para baixo) -----
   const yHeader = top
-  let y = top + headerH
   const heroRect = { x: L, y: 0, w: innerW, h: heroH }
-  const titleTop = heroFirst ? y + heroH + gap : y
-  const heroTop = heroFirst ? y : y + tH + gap
+  // Ordem vertical: [título] herói [complemento] [título] explicação. O complemento fica colado ao número que ele comenta.
+  let cursor = top + headerH
+  const place = (h: number) => { const at = cursor; cursor += h + gap; return at }
+  let titleTop = 0, heroTop = 0, compTop = 0, explTop = 0
+  if (heroFirst) { heroTop = place(heroH); if (comp) compTop = place(compH); titleTop = place(tH) }
+  else { titleTop = place(tH); heroTop = place(heroH); if (comp) compTop = place(compH) }
+  explTop = cursor
   heroRect.y = heroTop
-  const explTop = (heroFirst ? titleTop + tH : heroTop + heroH) + gap
   const footTop = bottom - footH
 
   // ----- desenho -----
@@ -93,10 +119,11 @@ export function renderScene(d: Discovery, o: SceneOptions): Scene {
     body += txt(L, titleTop + tFit.size * 0.82 + i * tFit.size, l, { size: tFit.size, role: 'display', weight: 700, fill: pal.ink })
   })
   const hctx: HeroCtx = { rect: heroRect, pal, measure, anchorBottom: heroFirst === false && special }
-  body += d.id === 'opening' || d.id === 'closing'
+  body += d.id === 'opening' || (d.id === 'closing' && !d.chart)
     ? bigNumber({ ...hctx, anchorBottom: false, center: true }, d.headline.value, d.headline.unit, o.format === 'story' ? 520 : 400)
     : renderChartHero(hctx, d.chart, d.headline)
-  eFit.lines.forEach((l, i) => {
+  if (comp && d.complement) body += complementBlock(L, compTop, comp.lines, comp.size, d.complement.tag, pal)
+  if (drawExpl) eFit.lines.forEach((l, i) => {
     body += txt(L, explTop + eFit.size * 1.0 + i * eFit.size * LAYOUT.lineHeight, l, { size: eFit.size, weight: 400, fill: pal.ink })
   })
   foot.lines.forEach((l, i) => {

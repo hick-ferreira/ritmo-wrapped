@@ -367,3 +367,212 @@ describe('sem repetição disfarçada, sem empates escondidos', () => {
     expect(reasonOf(r, 'pace-evolution')).toContain('contradiz')
   })
 })
+
+// ---------- Incremento de clareza dos cards (recorte, mês parcial, ano anterior inteiro) ----------
+describe('clareza dos cards: recorte, mês parcial e comparação com o ano anterior', () => {
+  /** 4 corridas por mês (dias 1, 8, 15 e 22; o arquivo começa em 1º de janeiro, como a comparação anual exige). 2024: `km24` cada; 2025: `km25` cada, só até `until` (inclusive). */
+  const twoYears = (km24: number, km25: number, until: string) => {
+    const out: Activity[] = []
+    for (const [y, km] of [[2024, km24], [2025, km25]] as const) {
+      for (let m = 1; m <= 12; m++) for (const d of [1, 8, 15, 22]) {
+        const date = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+        if (date <= until) out.push(act({ date: `${date}T07:00:00`, km, timer: 3000 }))
+      }
+    }
+    return out
+  }
+  const all = (r: DiscoveryResult) => [...r.sequence, ...r.extras.map((e) => e.discovery)]
+  const find = (r: DiscoveryResult, id: string) => all(r).find((d) => d.id === id)!
+  // 2024 inteiro: 48 × 10 = 480 km. Até 10/12 (dias 1 e 8 de dezembro): 44 + 2 = 46 corridas = 460 km.
+  // 2025 até 10/12: 46 × 9 = 414 km (11 meses × 4 × 9 = 36 km/mês; dezembro parcial = 18 km).
+  const A = twoYears(10, 9, '2025-12-10')
+  const rA = selectDiscoveries({ activities: A, year: 2025, range: { firstDate: '2024-01-01T07:00:00', lastDate: '2025-12-10T07:00:00' }, maxCore: 20 })
+
+  it('toda descoberta informa o recorte; esteira só quando há atividade em esteira', () => {
+    for (const d of all(rA)) expect(d.evidence).toMatchObject({ scope: 'Corrida', indoor: 'nenhuma' })
+    const withIndoor = [...A, act({ date: '2025-06-05T07:00:00', km: 5, timer: 1500, indoor: true })]
+    const r1 = selectDiscoveries({ activities: withIndoor, year: 2025, range: { firstDate: '2024-01-01T07:00:00', lastDate: '2025-12-10T07:00:00' }, maxCore: 20 })
+    expect(find(r1, 'total-distance').evidence.indoor).toBe('incluida')
+    const r2 = selectDiscoveries({ activities: withIndoor, year: 2025, range: { firstDate: '2024-01-01T07:00:00', lastDate: '2025-12-10T07:00:00' }, includeIndoor: false, maxCore: 20 })
+    expect(find(r2, 'total-distance').evidence.indoor).toBe('excluida')
+  })
+
+  it('mês parcial: dezembro fica marcado ("até 10/12") e fora da média; os 11 meses completos dão 36,0 km', () => {
+    const m = find(rA, 'monthly-rhythm')
+    expect(m.chart).toMatchObject({ kind: 'months', averageMeters: 36_000 })
+    const months = (m.chart as Extract<NonNullable<typeof m.chart>, { kind: 'months' }>).months
+    expect(months.filter((x) => x.partial).map((x) => [x.label, x.partial])).toEqual([['dez', 'até 10/12']])
+    expect(months[11]!.meters).toBe(18_000) // 2 corridas de 9 km: aparece como é, só marcado
+    expect(m.explanation).toContain('A média dos 11 meses completos foi 36,0 km')
+    expect(m.limitations.join(' ')).toContain('Dezembro tem dados só até 10/12')
+  })
+
+  it('arquivo que começa no meio do ano: o primeiro mês também é parcial ("a partir de")', () => {
+    const acts = twoYears(10, 9, '2025-12-31').filter((a) => a.startDate >= '2025-03-10T00:00:00' || a.startDate < '2025-01-01')
+    const r = selectDiscoveries({ activities: acts, year: 2025, range: { firstDate: '2025-03-10T07:00:00', lastDate: '2025-12-24T07:00:00' }, maxCore: 20 })
+    const months = (find(r, 'monthly-rhythm').chart as { months: { label: string; partial?: string }[] }).months
+    expect(months.filter((x) => x.partial).map((x) => `${x.label} ${x.partial}`)).toEqual(['mar a partir de 10/03', 'dez até 24/12'])
+  })
+
+  it('comparação anual: mesmo período, diferença e o ANO ANTERIOR INTEIRO (480 km), sem confundir os dois', () => {
+    const y = find(rA, 'year-over-year')
+    expect(y.headline).toEqual({ value: '\u221210,0%', unit: 'em distância' }) // (414 − 460) / 460 = −10,0%
+    expect(y.explanation).toContain('414 km em 2025 contra 460 km em 2024 no mesmo intervalo (\u221210,0%, cerca de 46 km a menos)')
+    expect(y.explanation).toContain('O ano inteiro de 2024 somou 480 km')
+    expect(y.chart).toMatchObject({
+      kind: 'compare',
+      a: { label: '2024 até 10/12', value: 460_000 }, b: { label: '2025 até 10/12', value: 414_000 },
+      reference: { label: '2024 ano todo', value: 480_000, text: '480 km' },
+    })
+  })
+
+  it('a diferença escrita é a subtração dos números ARREDONDADOS que aparecem (sem 62 quando a tela mostra 1.952 − 1.891)', () => {
+    // 46 corridas por ano: 2024 = 1.952,4 km e 2025 = 1.890,9 km; diferença real 61,5 → a tela deve dizer 61.
+    const acts = twoYears(1952.4 / 46, 1890.9 / 46, '2025-12-10')
+    const sameWindow = (y: number) => acts.filter((a) => a.startDate.startsWith(String(y)) && a.startDate <= `${y}-12-10T23:59:59`)
+    expect(sameWindow(2024)).toHaveLength(46)
+    const r = selectDiscoveries({ activities: acts, year: 2025, range: { firstDate: '2024-01-01T07:00:00', lastDate: '2025-12-10T07:00:00' }, maxCore: 20 })
+    const y = find(r, 'year-over-year')
+    const nums = /([\d.]+) km em 2025 contra ([\d.]+) km em 2024.*cerca de (\d+) km a menos/.exec(y.explanation)!
+    const [cur, prev, diff] = [nums[1], nums[2], nums[3]].map((s) => Number(s!.replace(/\./g, '')))
+    expect(prev! - cur!).toBe(diff)
+  })
+
+  it('janela que é o ano inteiro: sem barra de referência e sem frase de "ano inteiro"', () => {
+    const acts = [...twoYears(10, 9, '2025-12-24'), act({ date: '2025-12-31T07:00:00', km: 9, timer: 3000 })]
+    const r = selectDiscoveries({ activities: acts, year: 2025, range: { firstDate: '2024-01-01T07:00:00', lastDate: '2025-12-31T07:00:00' }, maxCore: 20 })
+    const y = find(r, 'year-over-year')
+    expect(y.explanation).not.toContain('O ano inteiro')
+    expect(y.chart).toMatchObject({ kind: 'compare', a: { label: '2024' }, b: { label: '2025' } })
+    expect((y.chart as { reference?: unknown }).reference).toBeUndefined()
+  })
+})
+
+// ---------- Incremento 2: números criativos (complementos, placar de encerramento) ----------
+import { clockComplement, everestComplement, marathonComplement } from '../../domain/discoveries/rules'
+
+describe('complementos: equivalências e conversões verificáveis', () => {
+  it('maratonas: 1.768 km ÷ 42,195 km = 41,9 (arredondado a 1 casa), rotuladas como ilustrativas; abaixo de 1 maratona não há frase', () => {
+    expect(marathonComplement(1_768_000)).toEqual({ key: 'distance-eq', text: '\u2248 41,9 maratonas', tag: 'ILUSTRATIVO' })
+    expect(marathonComplement(42_195)!.text).toBe('\u2248 1,0 maratonas')
+    expect(marathonComplement(42_194)).toBeUndefined()
+    expect(marathonComplement(undefined)).toBeUndefined()
+    expect(marathonComplement(10_000_000)!.text).toBe('\u2248 237 maratonas') // valor grande: inteiro, sem falsa precisão
+  })
+
+  it('relógio: segundos viram dias e horas inteiras; 23,6 h arredondam para o dia seguinte; abaixo de 1 dia não há frase', () => {
+    expect(clockComplement(620_880)).toEqual({ key: 'time-days', text: '7 dias e 4 h seguidos de relógio', tag: 'CONVERSÃO' }) // 7 d + 16.080 s (4,47 h)
+    expect(clockComplement(86_400)!.text).toBe('1 dia seguido de relógio')
+    expect(clockComplement(86_400 + 3_600)!.text).toBe('1 dia e 1 h seguidos de relógio')
+    expect(clockComplement(2 * 86_400 + 23.6 * 3_600)!.text).toBe('3 dias seguidos de relógio')
+    expect(clockComplement(86_399)).toBeUndefined()
+  })
+
+  it('Everest (8.848,86 m): a partir de 25%; abaixo de 100% em porcentagem, acima em "vezes"', () => {
+    expect(everestComplement(3_756)).toEqual({ key: 'elevation-eq', text: '\u2248 42% da altura do Everest', tag: 'ILUSTRATIVO' }) // 3756 ÷ 8848,86 = 0,4245
+    expect(everestComplement(14_560)!.text).toBe('\u2248 1,6 vezes a altura do Everest') // 14560 ÷ 8848,86 = 1,6454
+    expect(everestComplement(2_212)).toBeUndefined() // 25% de 8848,86 = 2212,2
+    expect(everestComplement(2_213)!.text).toBe('\u2248 25% da altura do Everest')
+  })
+})
+
+describe('complementos nos cards e placar de encerramento', () => {
+  const r = selectDiscoveries({ activities: REF, year: 2025, range: range(REF), maxCore: 20 })
+  /** Cena pelo id, esteja na sequência ou entre as válidas fora dela (o limite de 2 cenas por papel deixa algumas de fora). */
+  const anyOf = (res: DiscoveryResult, id: string) => [...res.sequence, ...res.extras.map((e) => e.discovery)].find((d) => d.id === id)!
+  const get = (id: string) => r.sequence.find((d) => d.id === id)!
+  const keys = (res: DiscoveryResult) => res.sequence.flatMap((d) => (d.complement ? [d.complement.key] : []))
+
+  it('tempo e subida carregam o complemento (conversão e equivalência), com a ressalva nas limitações', () => {
+    expect(anyOf(r, 'time-total').complement!.text).toBe('7 dias e 4 h seguidos de relógio') // 52 × (2880 + 3300 + 5760) = 620.880 s
+    expect(anyOf(r, 'elevation-total').complement!.text).toBe('\u2248 1,6 vezes a altura do Everest') // 52 × (50 + 80 + 150) = 14.560 m
+    expect(anyOf(r, 'elevation-total').limitations.join(' ')).toContain('Monte Everest = 8.848,86 m')
+    expect(anyOf(r, 'elevation-total').limitations.join(' ')).toContain('não é uma escalada contínua')
+  })
+
+  it('sem a cena de equivalência, o total mostra as maratonas e declara a constante usada', () => {
+    const only = selectDiscoveries({ activities: REF, year: 2025, range: range(REF), maxCore: 1 })
+    expect(only.sequence.some((d) => d.id === 'equivalence')).toBe(false)
+    const total = anyOf(only, 'total-distance')
+    expect(total.complement).toEqual({ key: 'distance-eq', text: '\u2248 41,9 maratonas', tag: 'ILUSTRATIVO' })
+    expect(total.limitations.join(' ')).toContain('maratona = 42,195 km')
+  })
+
+  it('com a cena de equivalência no roteiro, o card do total não repete as maratonas', () => {
+    for (const maxCore of [2, 3, 4, 5, 6, 7, 20]) {
+      const res = selectDiscoveries({ activities: REF, year: 2025, range: range(REF), maxCore })
+      if (res.sequence.some((d) => d.id === 'equivalence') && res.sequence.some((d) => d.id === 'total-distance'))
+        expect(res.sequence.find((d) => d.id === 'total-distance')!.complement, `maxCore ${maxCore}`).toBeUndefined()
+    }
+  })
+
+  it('a mesma curiosidade nunca aparece em dois cards da sequência (qualquer tamanho de roteiro)', () => {
+    for (const maxCore of [1, 2, 3, 4, 5, 6, 7, 20]) {
+      const res = selectDiscoveries({ activities: REF, year: 2025, range: range(REF), maxCore })
+      const k = keys(res)
+      expect(new Set(k).size, `maxCore ${maxCore}: ${k.join(',')}`).toBe(k.length)
+    }
+  })
+
+  it('o encerramento fecha com a primeira curiosidade (relógio, maratonas, Everest) que NENHUM outro card da sequência usou', () => {
+    for (const maxCore of [1, 2, 3, 4, 5, 6, 7, 20]) {
+      const res = selectDiscoveries({ activities: REF, year: 2025, range: range(REF), maxCore })
+      const used = new Set(res.sequence.filter((d) => d.id !== 'closing').flatMap((d) => (d.complement ? [d.complement.key] : [])))
+      if (res.sequence.some((d) => d.id === 'equivalence')) used.add('distance-eq')
+      const expected = ['time-days', 'distance-eq', 'elevation-eq'].find((k) => !used.has(k))
+      expect(res.sequence.at(-1)!.complement?.key, `maxCore ${maxCore}`).toBe(expected)
+    }
+  })
+
+  it('placar: quilômetros, atividades, dias com atividade e maior atividade, todos do próprio período', () => {
+    expect(get('closing').chart).toEqual({
+      kind: 'scoreboard',
+      cells: [
+        { value: '1.768', unit: 'km', label: 'percorridos' },
+        { value: '156', label: 'atividades' },
+        { value: '156', label: 'dias com atividade' },
+        { value: '16,00', unit: 'km', label: 'maior atividade' },
+      ],
+    })
+    expect(get('closing').headline).toEqual({ value: '2025' })
+  })
+
+  it('placar com uma única atividade: singular, sem "maior atividade" (seria o próprio total)', () => {
+    const one = [act({ date: '2025-05-05T07:00:00', km: 5, timer: 1800 })]
+    const res = selectDiscoveries({ activities: one, year: 2025, range: range(one) })
+    expect(res.sequence.at(-1)!.chart).toEqual({
+      kind: 'scoreboard',
+      cells: [{ value: '5,00', unit: 'km', label: 'percorridos' }, { value: '1', label: 'atividade' }, { value: '1', label: 'dia com atividade' }],
+    })
+  })
+
+  it('sem distância, o placar tem só atividades e dias (nada de zero no lugar do dado ausente)', () => {
+    const gym = Array.from({ length: 6 }, (_, i) => act({ date: `2025-03-${String(i + 1).padStart(2, '0')}T07:00:00`, type: 'strength', timer: 2400 }))
+    const res = selectDiscoveries({ activities: gym, year: 2025, range: range(gym), scope: 'all' })
+    const cells = (res.sequence.at(-1)!.chart as { cells: { label: string }[] }).cells
+    expect(cells.map((c) => c.label)).toEqual(['atividades', 'dias com atividade'])
+  })
+})
+
+describe('complemento da comparação anual: diferença observada', () => {
+  const twoYears = (km24: number, km25: number) => {
+    const out: Activity[] = []
+    for (const [y, km] of [[2024, km24], [2025, km25]] as const) for (let m = 1; m <= 12; m++) for (const d of [1, 8, 15, 22]) {
+      const date = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+      if (date <= '2025-12-10') out.push(act({ date: `${date}T07:00:00`, km, timer: 3000 }))
+    }
+    return out
+  }
+  const yoy = (a: Activity[]) => {
+    const res = selectDiscoveries({ activities: a, year: 2025, range: { firstDate: '2024-01-01T07:00:00', lastDate: '2025-12-10T07:00:00' }, maxCore: 20 })
+    return [...res.sequence, ...res.extras.map((e) => e.discovery)].find((d) => d.id === 'year-over-year')!
+  }
+  it('quando o tamanho médio muda ≥ 10%: "46 corridas de 8,0 km em média contra 46 de 10,0 km", marcado como observado', () => {
+    const y = yoy(twoYears(10, 8))
+    expect(y.complement).toEqual({ key: 'yoy-mix', text: '46 corridas de 8,0 km em média contra 46 de 10,0 km', tag: 'OBSERVADO' })
+    expect(y.limitations.join(' ')).toContain('sem causa atribuída')
+  })
+  it('sem diferença relevante (< 10% em quantidade e em média), não há frase: a linha só existe se disser algo', () => {
+    expect(yoy(twoYears(10, 9.5)).complement).toBeUndefined()
+  })
+})
