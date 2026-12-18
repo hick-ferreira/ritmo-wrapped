@@ -4,7 +4,7 @@ import {
   DAY_PART_LABEL, DISTANCE_BUCKETS, aggregatePace, biggestDay, biggestWeek, busiestMonth, compareYearOverYear, filterActivities, summarize,
   EVEREST_METERS, MARATHON_METERS, daysAndHours, elevationSummary, equivalences, fastestAveragePace, firstLongRun, longestActivity, longestDayStreak,
   longestGap, longestWeekStreak, milestoneCrossings, monthlySeries, paceEvolution, startTimeProfile,
-  weekdayProfile,
+  sessionKey, weekdayProfile,
 } from '../statistics'
 import { addDays, dayKey, daysBetween, formatDayMonth, formatDayMonthShort, monthName, weekdayName, weekStartKey } from '../../utils/dates'
 import { formatHours, formatInteger, formatKm, formatKmValue, formatPace, formatPercentChange } from '../../utils/formatters'
@@ -28,6 +28,21 @@ const clamp = (n: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n))
 /** Casas decimais conforme a grandeza: 5,21 km · 87,4 km · 1.891 km. */
 function km(meters: number): string {
   return formatKmValue(meters, meters < 10_000 ? 2 : meters < 100_000 ? 1 : 0)
+}
+
+/** "corridas" quando o recorte é só corrida; senão "atividades". */
+const countNoun = (ctx: Ctx, n: number) => (ctx.scopeName === 'Corrida' ? (n === 1 ? 'corrida' : 'corridas') : n === 1 ? 'atividade' : 'atividades')
+
+/**
+ * Contagem em corridas (as do mesmo dia valem uma). Quando isso difere das linhas do arquivo, a frase diz,
+ * para ninguém achar que o relógio "perdeu" treinos: nada é descartado, só a contagem agrupa.
+ */
+function totalExplanation(ctx: Ctx, records: number): string {
+  const s = ctx.summary.distanceSessionCount
+  const base = `Soma da distância de ${formatInteger(s)} ${countNoun(ctx, s)}`
+  return s === records
+    ? `${base} em ${formatInteger(ctx.summary.activeDays)} dias.`
+    : `${base} (${formatInteger(records)} registros do relógio; os do mesmo dia contam como uma ${ctx.scopeName === 'Corrida' ? 'corrida' : 'atividade'}).`
 }
 
 /** "44,8" (uma casa) ou "132" (inteiro quando o valor já é grande): nunca falsa precisão. */
@@ -100,7 +115,7 @@ const totalDistance: Rule = {
     return make(ctx, {
       id: 'total-distance', role: 'escala', family: 'distance', title: 'O tamanho do seu ano',
       headline: { value: km(t.value), unit: 'km' }, rawValue: t.value, visual: 'big-number', score: 80,
-      explanation: `Soma da distância de ${formatInteger(t.counted)} atividades em ${formatInteger(ctx.summary.activeDays)} dias.`,
+      explanation: totalExplanation(ctx, t.counted),
       metric: 'Soma das distâncias das atividades elegíveis', used: t.counted, excluded: t.missing, cols: [COL.distance, COL.type, COL.date],
       limits: [`Escopo: ${ctx.scopeName}.`, ...(marathonComplement(t.value) ? ['Equivalência ilustrativa: maratona = 42,195 km.'] : [])],
       complement: marathonComplement(t.value),
@@ -179,7 +194,7 @@ const consistency: Rule = {
       id: 'consistency', role: 'consistencia', family: 'frequency', title: 'Presença no calendário',
       headline: { value: formatInteger(days), unit: 'dias com corrida' }, rawValue: days, visual: 'calendar-grid',
       score: clamp(55 + share * 40, 0, 90),
-      explanation: `Você tem atividade registrada em ${formatInteger(days)} dos ${formatInteger(ctx.periodDays)} dias do período (${pct(share)}), somando ${formatInteger(ctx.acts.length)} atividades.`,
+      explanation: `Você tem atividade registrada em ${formatInteger(days)} dos ${formatInteger(ctx.periodDays)} dias do período (${pct(share)})${ctx.summary.sessionCount !== days ? `, somando ${formatInteger(ctx.summary.sessionCount)} ${countNoun(ctx, ctx.summary.sessionCount)}` : ''}.`,
       metric: 'Dias locais distintos com atividade ÷ dias do período coberto', used: ctx.acts.length, excluded: 0, cols: [COL.date],
       limits: ['Dias sem registro podem incluir treinos não exportados.'],
       chart: { kind: 'calendar', from: ctx.period.from, to: ctx.period.to, activeDays: [...new Set(ctx.acts.map((a) => dayKey(a.startDate)!))].sort() },
@@ -266,11 +281,11 @@ const biggestWeekRule: Rule = {
   id: 'biggest-week',
   run: (ctx) => {
     const w = biggestWeek(ctx.acts)
-    if (!w || w.activityCount < 2) return 'sem semana com 2 ou mais atividades com distância'
+    if (!w || w.sessionCount < 2) return 'sem semana com 2 ou mais corridas (dias diferentes) com distância'
     return make(ctx, {
       id: 'biggest-week', role: 'destaque', family: 'peak-distance', title: 'A semana mais forte',
       headline: { value: km(w.distanceMeters), unit: 'km na semana' }, rawValue: w.distanceMeters, visual: 'big-number', score: 55,
-      explanation: `Na semana que começou em ${formatDayMonth(w.weekStart)}, ${formatKm(w.distanceMeters, 1)} em ${formatInteger(w.activityCount)} atividades.`,
+      explanation: `Na semana que começou em ${formatDayMonth(w.weekStart)}, ${formatKm(w.distanceMeters, 1)} em ${formatInteger(w.sessionCount)} ${countNoun(ctx, w.sessionCount)}.`,
       metric: 'Soma de distância por semana (segunda a domingo, dias locais)', used: ctx.withDistance.length, excluded: ctx.acts.length - ctx.withDistance.length, cols: [COL.distance, COL.date],
       limits: ['Semanas nas pontas do período podem estar incompletas.'],
     })
@@ -503,10 +518,10 @@ const yearOverYear: Rule = {
     const diffText = diffKm === 0 ? `${pctText}, diferença menor que 1 km` : `${pctText}, cerca de ${formatInteger(diffKm)} km ${cur.value! < prev.value! ? 'a menos' : 'a mais'}`
     const short = windowIsWholeYear ? '' : ` até ${formatDayMonthShort(wt)}`
     // Diferença observada de frequência x tamanho médio: só quando algum dos dois mudou ao menos 10% e há amostra nos dois lados.
-    const [nC, nP] = [c.current!.distanceMeters.counted, c.previous!.distanceMeters.counted]
-    const [aC, aP] = [c.current!.averageDistanceMeters, c.previous!.averageDistanceMeters]
+    const [nC, nP] = [c.current!.distanceSessionCount, c.previous!.distanceSessionCount]
+    const [aC, aP] = [c.current!.averageSessionDistanceMeters, c.previous!.averageSessionDistanceMeters]
     const moved = (x: number, y: number) => Math.abs(x - y) / y >= 0.1
-    const noun = ctx.scopeName === 'Corrida' ? 'corridas' : 'atividades'
+    const noun = countNoun(ctx, 2)
     const kmAvg = (m: number) => formatKmValue(m, 1)
     const complement: Complement | undefined = nC >= 5 && nP >= 5 && aC !== undefined && aP !== undefined && (moved(nC, nP) || moved(aC, aP))
       ? { key: 'yoy-mix', text: `${formatInteger(nC)} ${noun} de ${kmAvg(aC)} km em média contra ${formatInteger(nP)} de ${kmAvg(aP)} km`, tag: 'OBSERVADO' }
@@ -519,7 +534,7 @@ const yearOverYear: Rule = {
         ? `${formatKm(cur.value!, 0)} em ${ctx.year} contra ${formatKm(prev.value!, 0)} em ${c.previousYear} (${diffText}).`
         : `De ${formatDayMonth(wf)} a ${formatDayMonth(wt)}, ${formatKm(cur.value!, 0)} em ${ctx.year} contra ${formatKm(prev.value!, 0)} em ${c.previousYear} no mesmo intervalo (${diffText}).${prevFull !== undefined ? ` O ano inteiro de ${c.previousYear} somou ${formatKm(prevFull, 0)}.` : ''}`,
       metric: 'Distância total em janelas de mesma duração (mesmo mês/dia nos dois anos)', used: cur.counted, excluded: cur.missing, cols: [COL.distance, COL.date],
-      limits: [`Janela comparada: ${formatDayMonth(wf)} a ${formatDayMonth(wt)} nos dois anos.`, 'Compara volume; não diz nada sobre esforço, desempenho ou saúde.', ...(complement ? ['Média de distância entre as atividades com distância válida; é uma diferença observada, sem causa atribuída.'] : [])],
+      limits: [`Janela comparada: ${formatDayMonth(wf)} a ${formatDayMonth(wt)} nos dois anos.`, 'Compara volume; não diz nada sobre esforço, desempenho ou saúde.', ...(complement ? ['Contagem em corridas (as do mesmo dia valem uma) e média de distância por corrida, entre as que têm distância válida; é uma diferença observada, sem causa atribuída.'] : [])],
       complement,
       chart: {
         kind: 'compare',
@@ -534,12 +549,32 @@ const yearOverYear: Rule = {
 /** Placar do ano: só números que as outras cenas já calculam (nada novo, nada estimado). */
 function scoreboardCells(ctx: Ctx) {
   const t = total(ctx)
-  const longest = ctx.acts.reduce((m, a) => (isPositiveFinite(a.distanceMeters) && a.distanceMeters > m ? a.distanceMeters : m), 0)
+  // Maior numa só gravação (uma linha do arquivo) e maior dia somado (corridas do mesmo dia, partes somadas): dois números distintos.
+  const single = ctx.acts.reduce((m, a) => (isPositiveFinite(a.distanceMeters) && a.distanceMeters > m ? a.distanceMeters : m), 0)
+  const perSession = new Map<string, { meters: number; parts: number }>()
+  for (const a of ctx.acts) {
+    if (!isPositiveFinite(a.distanceMeters)) continue
+    const k = sessionKey(a)
+    const e = perSession.get(k) ?? { meters: 0, parts: 0 }
+    e.meters += a.distanceMeters; e.parts++
+    perSession.set(k, e)
+  }
+  const biggest = [...perSession.values()].sort((a, b) => b.meters - a.meters)[0]
   const cells: { value: string; unit?: string; label: string }[] = []
+  const sessions = ctx.summary.sessionCount, days = ctx.summary.activeDays
   if (t.value !== undefined) cells.push({ value: km(t.value), unit: 'km', label: 'percorridos' })
-  cells.push({ value: formatInteger(ctx.acts.length), label: ctx.acts.length === 1 ? 'atividade' : 'atividades' })
-  cells.push({ value: formatInteger(ctx.summary.activeDays), label: ctx.summary.activeDays === 1 ? 'dia com atividade' : 'dias com atividade' })
-  if (longest > 0 && ctx.acts.length >= 2) cells.push({ value: formatKmValue(longest, 2), unit: 'km', label: 'maior atividade' })
+  cells.push({ value: formatInteger(sessions), label: countNoun(ctx, sessions) })
+  // Se o melhor dia foi feito em partes e somou mais que qualquer gravação, esse total entra no placar.
+  // Senão, só corrida: uma corrida por dia ⇒ "dias" repetiria o número acima; a média por corrida diz algo novo.
+  const avg = ctx.summary.averageSessionDistanceMeters
+  if (biggest && biggest.parts > 1 && biggest.meters > single) {
+    cells.push({ value: formatKmValue(biggest.meters, 2), unit: 'km', label: 'maior dia somado' })
+  } else if (sessions === days && avg !== undefined && ctx.summary.distanceSessionCount >= 2) {
+    cells.push({ value: km(avg), unit: 'km', label: `média por ${countNoun(ctx, 1)}` })
+  } else {
+    cells.push({ value: formatInteger(days), label: days === 1 ? 'dia com atividade' : 'dias com atividade' })
+  }
+  if (single > 0 && sessions >= 2) cells.push({ value: formatKmValue(single, 2), unit: 'km', label: ctx.scopeName === 'Corrida' ? 'maior numa só gravação' : 'maior atividade' })
   return cells
 }
 
@@ -564,9 +599,10 @@ const closing: Rule = {
       id: 'closing', role: 'encerramento', family: 'closing', title: 'Esse foi o meu ano correndo',
       headline: { value: String(ctx.year) }, rawValue: ctx.year, visual: 'big-number', score: 100,
       chart: { kind: 'scoreboard', cells: scoreboardCells(ctx) },
+      limits: ['"Maior numa só gravação" é uma única linha do arquivo (não soma partes). "Maior dia somado" só aparece quando o dia foi feito em partes (aquecimento, parte principal, desaquecimento) e a soma supera qualquer gravação.'],
       explanation: t.value !== undefined
-        ? `${formatInteger(ctx.acts.length)} atividades, ${formatKm(t.value, 0)} e ${formatInteger(ctx.summary.activeDays)} dias com atividade.`
-        : `${formatInteger(ctx.acts.length)} atividades em ${formatInteger(ctx.summary.activeDays)} dias.`,
+        ? `${formatInteger(ctx.summary.sessionCount)} ${countNoun(ctx, ctx.summary.sessionCount)}, ${formatKm(t.value, 0)}${ctx.summary.sessionCount !== ctx.summary.activeDays ? ` e ${formatInteger(ctx.summary.activeDays)} dias com atividade` : ''}.`
+        : `${formatInteger(ctx.summary.sessionCount)} ${countNoun(ctx, ctx.summary.sessionCount)} em ${formatInteger(ctx.summary.activeDays)} dias.`,
       metric: 'Síntese do período (reaproveita totais já mostrados)', used: ctx.acts.length, excluded: 0, cols: [COL.date, COL.distance],
     })
   },

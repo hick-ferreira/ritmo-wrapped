@@ -33,9 +33,9 @@ const summary = computed(() => `Distância por mês em ${props.year}. ` + props.
       <summary>Ver os valores em tabela</summary>
       <div class="tscroll" tabindex="0" role="region" aria-label="Distância por mês (tabela)"><table>
         <caption class="sr-only">Distância por mês em {{ year }}</caption>
-        <thead><tr><th scope="col">Mês</th><th scope="col">Distância</th><th scope="col">Atividades</th></tr></thead>
+        <thead><tr><th scope="col">Mês</th><th scope="col">Distância</th><th scope="col">Corridas por dia</th></tr></thead>
         <tbody>
-          <tr v-for="(m, i) in months" :key="m.key"><th scope="row">{{ LABELS[i] }}</th><td>{{ statusText(m) }}</td><td>{{ m.status === 'ok' ? m.activityCount : '—' }}</td></tr>
+          <tr v-for="(m, i) in months" :key="m.key"><th scope="row">{{ LABELS[i] }}</th><td>{{ statusText(m) }}</td><td>{{ m.status === 'ok' ? m.sessionCount : '—' }}</td></tr>
         </tbody>
       </table></div>
     </details>

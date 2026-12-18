@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import type { Activity, NormalizedActivityType } from '../../domain/activities/types'
 import {
-  filterActivities, summarize, longestActivity, aggregatePace, fastestAveragePace, biggestWeek,
+  countSessions, filterActivities, summarize, longestActivity, aggregatePace, fastestAveragePace, biggestWeek,
   monthlySeries, busiestMonth, yearCoverage, percentChange, compareYearOverYear,
 } from '../../domain/statistics'
 import { weekStartKey } from '../../utils/dates'
@@ -112,7 +112,7 @@ describe('destaques', () => {
   it('maior semana (segunda a domingo)', () => {
     // 05/01/2025 é domingo → semana de 30/12/2024: 15 km | 12/01 → semana 06/01: 8 km | 03/02+04/02 → 03/02: 32 km
     expect(weekStartKey('2025-01-05T07:00:00')).toBe('2024-12-30')
-    expect(biggestWeek(runs)).toEqual({ weekStart: '2025-02-03', distanceMeters: 32000, activityCount: 2 })
+    expect(biggestWeek(runs)).toEqual({ weekStart: '2025-02-03', distanceMeters: 32000, sessionCount: 2 })
   })
 })
 
@@ -186,5 +186,45 @@ describe('cobertura e comparações', () => {
     expect(c.comparable).toBe(true)
     expect(c.distancePercent).toBeUndefined()
     expect(c.reason).toContain('Sem distância')
+  })
+})
+
+describe('contagem de corridas por dia (partes do mesmo treino valem uma)', () => {
+  const d = (date: string, type: 'run' | 'trail_run' | 'walk' | 'strength' = 'run', km = 5) => act({ date: `${date}T07:00:00`, type, km, timer: 1800 })
+  it('corridas no mesmo dia local valem uma; em dias diferentes, uma cada', () => {
+    expect(countSessions([d('2025-03-01'), d('2025-03-01'), d('2025-03-01')])).toBe(1)
+    expect(countSessions([d('2025-03-01'), d('2025-03-02')])).toBe(2)
+  })
+  it('corrida de rua e de trilha no mesmo dia são uma só corrida', () => {
+    expect(countSessions([d('2025-03-01', 'run'), d('2025-03-01', 'trail_run')])).toBe(1)
+  })
+  it('outras modalidades não se fundem: duas caminhadas no mesmo dia são duas; corrida + caminhada são duas', () => {
+    expect(countSessions([d('2025-03-01', 'walk'), d('2025-03-01', 'walk')])).toBe(2)
+    expect(countSessions([d('2025-03-01', 'run'), d('2025-03-01', 'walk')])).toBe(2)
+  })
+  it('a data é o dia LOCAL gravado (23:50 e 00:10 são dias diferentes)', () => {
+    expect(countSessions([act({ date: '2025-03-01T23:50:00', km: 5 }), act({ date: '2025-03-02T00:10:00', km: 5 })])).toBe(2)
+  })
+  it('só as com distância: corrida sem distância não conta quando se pede "com distância"', () => {
+    const noDist = { ...d('2025-03-03'), distanceMeters: undefined }
+    expect(countSessions([d('2025-03-01'), noDist])).toBe(2)
+    expect(countSessions([d('2025-03-01'), noDist], true)).toBe(1)
+  })
+  it('resumo: linhas do arquivo continuam sendo 5; corridas são 2; distância soma TODAS as linhas; média é por corrida', () => {
+    const list = [d('2025-03-01', 'run', 5), d('2025-03-01', 'run', 6), d('2025-03-01', 'run', 7), d('2025-03-02', 'run', 12), d('2025-03-02', 'run', 10)]
+    const s = summarize(list)
+    expect(s.activityCount).toBe(5)
+    expect(s.sessionCount).toBe(2)
+    expect(s.distanceMeters.value).toBe(40_000) // 5+6+7+12+10: nada é descartado
+    expect(s.averageSessionDistanceMeters).toBe(20_000) // 40 km ÷ 2 corridas (18 km no dia 1, 22 km no dia 2)
+    expect(s.averageDistanceMeters).toBe(8_000) // por linha do arquivo, como antes
+  })
+  it('semana: duas partes no mesmo dia somam a distância, mas contam uma corrida', () => {
+    const w = biggestWeek([d('2025-03-03', 'run', 5), d('2025-03-03', 'run', 6), d('2025-03-05', 'run', 7)])!
+    expect(w).toEqual({ weekStart: '2025-03-03', distanceMeters: 18_000, sessionCount: 2 })
+  })
+  it('série mensal: sessionCount por dia, activityCount por linha', () => {
+    const m = monthlySeries([d('2025-03-01'), d('2025-03-01'), d('2025-03-02')], 2025, RANGE).find((x) => x.month === 3)!
+    expect([m.activityCount, m.sessionCount]).toEqual([3, 2])
   })
 })

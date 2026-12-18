@@ -25,16 +25,19 @@ describe('Meu ano', () => {
   const m = buildMyYear(base({ activities: acts }))
   const kpi = (id: string) => m.kpis.find((k) => k.id === id)!
 
-  it('totais da corrida (com esteira): 36 km, 4 atividades, 3 dias', () => {
-    // 10 + 5 + 20 + 1 = 36 km; 4 atividades; dias 10/01, 20/01, 02/03 = 3
+  it('totais da corrida (com esteira): 36 km, 3 corridas (4 registros), 3 dias', () => {
+    // 10 + 5 + 20 + 1 = 36 km; 4 linhas, mas 20 km e 1 km são do mesmo dia (02/03) = 3 corridas; dias 10/01, 20/01, 02/03 = 3
     expect(kpi('distance').value).toBe('36,0')
-    expect(kpi('count').value).toBe('4')
+    expect(kpi('count').label).toBe('Corridas')
+    expect(kpi('count').value).toBe('3')
+    expect(kpi('count').coverage).toBe('4 registros no arquivo.')
     expect(kpi('days').value).toBe('3')
     // tempo: 3000+1500+6000+360 = 10860 s = 3,0 h
     expect(kpi('time').value).toBe('3,0')
   })
-  it('média 9 km, maior atividade 20 km em 02/03/2025', () => {
-    expect(kpi('average').value).toBe('9,0')
+  it('média por corrida 12 km (36 km ÷ 3 corridas), maior atividade 20 km em 02/03/2025 (uma linha, não a soma do dia)', () => {
+    expect(kpi('average').label).toBe('Distância média por corrida')
+    expect(kpi('average').value).toBe('12,0')
     expect(kpi('longest').value).toBe('20,00')
     expect(kpi('longest').coverage).toContain('02/03/2025')
   })
@@ -93,7 +96,7 @@ describe('Meu ano', () => {
   it('atividades sem distância: sinalizadas, não contadas como zero', () => {
     const list = [...acts, { ...act({ date: '2025-04-01T07:00:00', km: 1, timer: 600 }), distanceMeters: undefined }]
     const n = buildMyYear(base({ activities: list }))
-    expect(n.kpis.find((k) => k.id === 'count')!.value).toBe('5')
+    expect(n.kpis.find((k) => k.id === 'count')!.value).toBe('4') // 3 corridas + a de 01/04 (sem distância, dia próprio)
     expect(n.kpis.find((k) => k.id === 'distance')!.value).toBe('36,0')
     expect(n.kpis.find((k) => k.id === 'distance')!.coverage).toContain('sem distância')
     expect(n.limitations.join(' ')).toContain('sem distância')
@@ -118,10 +121,10 @@ describe('cobertura', () => {
 
 describe('Evolução', () => {
   const e = buildEvolution(base({ activities: acts }))
-  it('totais por ano com cobertura: 2024 (20 km, 2) e 2025 (36 km, 4)', () => {
+  it('totais por ano com cobertura: 2024 (20 km, 2 corridas) e 2025 (36 km, 3 corridas em 4 registros)', () => {
     expect(e.years.map((y) => y.year)).toEqual([2024, 2025])
     expect(e.years[0]).toMatchObject({ distanceMeters: 20000, activityCount: 2, coverage: 'range-spans-year' })
-    expect(e.years[1]).toMatchObject({ distanceMeters: 36000, activityCount: 4 })
+    expect(e.years[1]).toMatchObject({ distanceMeters: 36000, activityCount: 3 })
   })
   it('comparação anual válida: 2025 contra 2024 na mesma janela (36 contra 20 km = +80%)', () => {
     expect(e.yoy.comparable).toBe(true)

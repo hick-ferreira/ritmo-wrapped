@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import type { Activity } from '../../domain/activities/types'
 import { act } from '../fixtures/make'
-import { selectDiscoveries, ROLE_ORDER, type DiscoveryResult } from '../../domain/discoveries'
+import { selectDiscoveries, evaluateAll, ROLE_ORDER, type DiscoveryResult } from '../../domain/discoveries'
 import { addDays, weekdayIndex, dayKey } from '../../utils/dates'
 
 type Plan = Record<number, { km: number; timer: number; pace?: number; up?: number; hour?: string; indoor?: boolean }>
@@ -524,25 +524,25 @@ describe('complementos nos cards e placar de encerramento', () => {
     }
   })
 
-  it('placar: quilômetros, atividades, dias com atividade e maior atividade, todos do próprio período', () => {
+  it('placar: quilômetros, corridas, média por corrida e maior numa só gravação, todos do próprio período', () => {
     expect(get('closing').chart).toEqual({
       kind: 'scoreboard',
       cells: [
         { value: '1.768', unit: 'km', label: 'percorridos' },
-        { value: '156', label: 'atividades' },
-        { value: '156', label: 'dias com atividade' },
-        { value: '16,00', unit: 'km', label: 'maior atividade' },
+        { value: '156', label: 'corridas' },
+        { value: '11,3', unit: 'km', label: 'média por corrida' }, // 1.768 km ÷ 156 corridas = 11,33 (uma corrida por dia ⇒ "dias" repetiria o número acima)
+        { value: '16,00', unit: 'km', label: 'maior numa só gravação' },
       ],
     })
     expect(get('closing').headline).toEqual({ value: '2025' })
   })
 
-  it('placar com uma única atividade: singular, sem "maior atividade" (seria o próprio total)', () => {
+  it('placar com uma única corrida: singular, sem média nem "maior" (seriam o próprio total)', () => {
     const one = [act({ date: '2025-05-05T07:00:00', km: 5, timer: 1800 })]
     const res = selectDiscoveries({ activities: one, year: 2025, range: range(one) })
     expect(res.sequence.at(-1)!.chart).toEqual({
       kind: 'scoreboard',
-      cells: [{ value: '5,00', unit: 'km', label: 'percorridos' }, { value: '1', label: 'atividade' }, { value: '1', label: 'dia com atividade' }],
+      cells: [{ value: '5,00', unit: 'km', label: 'percorridos' }, { value: '1', label: 'corrida' }, { value: '1', label: 'dia com atividade' }],
     })
   })
 
@@ -574,5 +574,48 @@ describe('complemento da comparação anual: diferença observada', () => {
   })
   it('sem diferença relevante (< 10% em quantidade e em média), não há frase: a linha só existe se disser algo', () => {
     expect(yoy(twoYears(10, 9.5)).complement).toBeUndefined()
+  })
+})
+
+describe('contagem por corrida e placar com dia feito em partes', () => {
+  // Dia 10/03: 3 partes (5 + 6 + 7 = 18 km). Mais 3 corridas de 10 km em outros dias. Maior gravação: 10 km; maior dia: 18 km.
+  const parts = [
+    act({ date: '2025-03-10T07:00:00', km: 5, timer: 1500 }), act({ date: '2025-03-10T07:40:00', km: 6, timer: 1800 }), act({ date: '2025-03-10T08:30:00', km: 7, timer: 2100 }),
+    act({ date: '2025-03-12T07:00:00', km: 10, timer: 3000 }), act({ date: '2025-03-14T07:00:00', km: 10, timer: 3000 }), act({ date: '2025-03-16T07:00:00', km: 10, timer: 3000 }),
+  ]
+  const res = selectDiscoveries({ activities: parts, year: 2025, range: range(parts), maxCore: 20 })
+  const find = (id: string) => [...res.sequence, ...res.extras.map((e) => e.discovery)].find((d) => d.id === id)!
+
+  it('6 linhas, 4 corridas (as 3 partes de 10/03 valem uma): o total diz isso sem esconder os registros', () => {
+    expect(find('total-distance').explanation).toBe('Soma da distância de 4 corridas (6 registros do relógio; os do mesmo dia contam como uma corrida).')
+    expect(find('total-distance').rawValue).toBe(48_000) // 18 + 30 km: a distância soma todas as linhas
+  })
+  it('placar: a maior gravação (10 km) e o maior dia somado (18 km, em 3 partes) aparecem juntos', () => {
+    expect(find('closing').chart).toEqual({
+      kind: 'scoreboard',
+      cells: [
+        { value: '48,0', unit: 'km', label: 'percorridos' },
+        { value: '4', label: 'corridas' },
+        { value: '18,00', unit: 'km', label: 'maior dia somado' },
+        { value: '10,00', unit: 'km', label: 'maior numa só gravação' },
+      ],
+    })
+    expect(find('closing').limitations.join(' ')).toContain('Maior numa só gravação')
+  })
+  it('se nenhum dia foi feito em partes que superem a maior gravação, não há "maior dia somado"', () => {
+    const one = [act({ date: '2025-03-10T07:00:00', km: 20, timer: 6000 }), act({ date: '2025-03-10T09:00:00', km: 2, timer: 600 }), act({ date: '2025-03-12T07:00:00', km: 5, timer: 1500 })]
+    const r2 = selectDiscoveries({ activities: one, year: 2025, range: range(one), maxCore: 20 })
+    // o dia 10/03 soma 22 km, mais que a maior gravação (20 km): aparece.
+    const labels = (r2.sequence.at(-1)!.chart as { cells: { label: string }[] }).cells.map((c) => c.label)
+    expect(labels).toContain('maior dia somado')
+    const flat = [act({ date: '2025-03-10T07:00:00', km: 20, timer: 6000 }), act({ date: '2025-03-12T07:00:00', km: 5, timer: 1500 })]
+    const r3 = selectDiscoveries({ activities: flat, year: 2025, range: range(flat), maxCore: 20 })
+    expect((r3.sequence.at(-1)!.chart as { cells: { label: string }[] }).cells.map((c) => c.label)).not.toContain('maior dia somado')
+  })
+  it('semana mais forte conta corridas, não linhas', () => {
+    const w = evaluateAll({ activities: parts, year: 2025, range: range(parts) }).find((d) => d.id === 'biggest-week')
+    // semana de 10/03: 18 + 10 + 10 + 10 = 48 km em 4 corridas (6 linhas)
+    expect(w, 'a cena precisa existir para o teste valer').toBeDefined()
+    expect(w!.explanation).toContain('em 4 corridas')
   })
 })

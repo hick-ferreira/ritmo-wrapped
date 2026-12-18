@@ -2,6 +2,7 @@ import type { Activity } from '../activities/types'
 import { dayKey, monthKey } from '../../utils/dates'
 import { isPositiveFinite } from '../activities/validation'
 import { filterActivities, type ActivityFilter } from './filter'
+import { countSessions } from './sessions'
 import { summarize, type Summary } from './summary'
 
 /** Período coberto pelo arquivo (datas locais ISO da primeira e da última atividade). */
@@ -13,6 +14,8 @@ export type MonthBucket = {
   key: string // YYYY-MM
   status: MonthStatus
   activityCount: number
+  /** Corridas por dia no mês (ver `sessions.ts`). */
+  sessionCount: number
   /** Indefinido se não houver distância válida no mês (≠ zero). */
   distanceMeters?: number
 }
@@ -31,6 +34,7 @@ export function monthlySeries(list: readonly Activity[], year: number, range: Da
       month, key,
       status: acts.length ? 'ok' : inRange ? 'no-activities' : 'outside-coverage',
       activityCount: acts.length,
+      sessionCount: countSessions(acts),
       distanceMeters: dist.length ? dist.reduce((s, a) => s + a.distanceMeters!, 0) : undefined,
     } satisfies MonthBucket
   })

@@ -117,7 +117,8 @@ test('painel: números conferem com o cálculo à mão e respeitam o filtro de m
   await page.getByRole('tab', { name: /Painel/ }).click()
   const kpi = (rotulo: string) => page.locator('.kpi').filter({ has: page.locator('dt', { hasText: new RegExp(`^${rotulo}$`) }) })
   await expect(kpi('Distância total')).toContainText('1.300')
-  await expect(kpi('Atividades registradas')).toContainText(String(EXPECTED.runs))
+  // O conjunto sintético tem uma corrida por dia: corridas por dia = linhas do arquivo.
+  await expect(kpi('Corridas')).toContainText(String(EXPECTED.runs))
   await expect(kpi('Tempo cronometrado')).toContainText(EXPECTED.hours)
   await expect(kpi('Maior atividade')).toContainText('12,00')
   await expect(page.locator('body')).toContainText('5:00')

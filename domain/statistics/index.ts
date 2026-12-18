@@ -1,5 +1,6 @@
 export * from './filter'
 export * from './summary'
+export * from './sessions'
 export * from './highlights'
 export * from './periods'
 export * from './calendar'

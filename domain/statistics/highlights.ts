@@ -1,6 +1,7 @@
 import type { Activity } from '../activities/types'
 import { isPositiveFinite } from '../activities/validation'
 import { dayKey, weekStartKey } from '../../utils/dates'
+import { sessionKey } from './sessions'
 
 /** Desempate determinístico: a atividade mais antiga. */
 const byStart = (a: Activity, b: Activity) => a.startDate.localeCompare(b.startDate)
@@ -54,18 +55,23 @@ export function fastestAveragePace(list: readonly Activity[], minDistanceMeters 
     .sort((a, b) => a.averagePaceSecondsPerKm! - b.averagePaceSecondsPerKm! || byStart(a, b))[0]
 }
 
-export type WeekTotal = { weekStart: string; distanceMeters: number; activityCount: number }
+/** `sessionCount`: corridas por dia na semana (só atividades com distância), ver `sessions.ts`. */
+export type WeekTotal = { weekStart: string; distanceMeters: number; sessionCount: number }
 
 /** Semana (segunda a domingo, dias locais) com maior distância. */
 export function biggestWeek(list: readonly Activity[]): WeekTotal | undefined {
   const weeks = new Map<string, WeekTotal>()
+  const keys = new Map<string, Set<string>>()
   for (const a of list) {
     if (!isPositiveFinite(a.distanceMeters)) continue
     const key = weekStartKey(a.startDate)
     if (!key) continue
-    const w = weeks.get(key) ?? { weekStart: key, distanceMeters: 0, activityCount: 0 }
+    const w = weeks.get(key) ?? { weekStart: key, distanceMeters: 0, sessionCount: 0 }
     w.distanceMeters += a.distanceMeters
-    w.activityCount++
+    const set = keys.get(key) ?? new Set<string>()
+    set.add(sessionKey(a))
+    w.sessionCount = set.size
+    keys.set(key, set)
     weeks.set(key, w)
   }
   return [...weeks.values()].sort((a, b) => b.distanceMeters - a.distanceMeters || a.weekStart.localeCompare(b.weekStart))[0]

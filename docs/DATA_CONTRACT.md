@@ -130,7 +130,7 @@ Fatos verificados em um export real; cada um tem teste de regressão sintético.
 - **Data:** `AAAA-MM-DD HH:mm:ss`, horário local do relógio, sem fuso. Ordem dia/mês inferida só com evidência.
 - **Cadência:** a coluna chama-se “Cadência bicicleta média” mas traz passos/min em corridas; só é aceita para modalidades a pé.
 - **Esteira:** tipo “Corrida em esteira”; entra em corrida com `indoor = true` e pode ser filtrada.
-- **Sessões encadeadas:** aquecimento, parte principal e desaquecimento aparecem como atividades separadas, às vezes com títulos que sugerem o encadeamento. **Não** fundir automaticamente; ver “maior dia” (§12).
+- **Sessões encadeadas:** aquecimento, parte principal e desaquecimento aparecem como atividades separadas, às vezes com títulos que sugerem o encadeamento. **Não** fundir nem descartar linhas: distância, tempo e ritmo somam todas. **Só a contagem** agrupa: corridas do mesmo dia local valem uma corrida (ver “Contagem de corridas”, §13). Ver também “maior dia” (§12).
 - **Colunas ricas não usadas:** potência, oscilação vertical, tempo de contato, voltas etc. ficam fora até haver necessidade de produto.
 - **Sem GPS:** o CSV de resumo não tem coordenadas, trajetos nem parciais.
 
@@ -197,7 +197,9 @@ type DiscardedDiscovery = { id: string; reason: string }; // por que não aparec
 | Comparação anual | `N corridas de X km em média contra M de Y km` (mesma janela nos dois anos) | ≥ 5 atividades com distância em cada lado e mudança ≥ 10% em quantidade ou média | OBSERVADO |
 A mesma curiosidade (`key`) **nunca aparece em dois cards**: a cena "equivalência" ocupa a de distância; depois vale o primeiro card da sequência. O encerramento escolhe a primeira curiosidade ainda não usada (relógio → maratonas → Everest) e fica sem nenhuma se todas já apareceram. O limite de cada constante vai em `limitations` (por exemplo, "a subida acumulada de várias corridas não é uma escalada contínua").
 
-**Placar de encerramento** (`chart.kind = "scoreboard"`, 2 a 4 células): quilômetros percorridos · atividades · dias com atividade · maior atividade (esta só com 2 ou mais atividades). Cada célula repete um número que outras cenas já calculam; nenhuma célula é criada sem dado (sem distância, o placar tem só atividades e dias).
+**Placar de encerramento** (`chart.kind = "scoreboard"`, 2 a 4 células): quilômetros percorridos · corridas · um terceiro número · maior numa só gravação (este só com 2 ou mais corridas). O terceiro número é, por prioridade: o **maior dia somado** (quando o melhor dia foi feito em partes e a soma supera qualquer gravação); senão a **média por corrida** (só corrida, 2 ou mais corridas); senão os **dias com atividade**. Cada célula vem de números que outras cenas já calculam; nenhuma é criada sem dado (sem distância, o placar tem só corridas e dias).
+
+**Contagem de corridas (`domain/statistics/sessions.ts`):** as corridas (rua e trilha) de um mesmo **dia local** valem **uma** corrida; qualquer outra modalidade conta uma a uma. O relógio costuma gravar aquecimento, parte principal e desaquecimento em linhas separadas, e para **contar** elas são um treino só. Vale para: número de corridas, média de distância por corrida, contagem por mês, por semana e por ano. **Não vale para:** distância, tempo, subida e ritmo (somam todas as linhas, nada é descartado) nem para "maior atividade" (uma linha do arquivo, "numa só gravação"). A tabela "Registros por modalidade" do painel continua contando linhas, e o painel mostra quantos registros há no arquivo.
 
 Campo interno `subjectActivityIds` (opcional): atividades que a cena destaca. Duas cenas do núcleo **não podem destacar a mesma atividade** (a de maior pontuação fica; a outra é descartada com motivo).
 Regras: sem dados mínimos a descoberta **não existe**; valores formatados vêm só dos formatadores; texto sem emoji; `headline` e `rawValue` precisam concordar (testado); duas descobertas da mesma `family` não ocupam o núcleo da sequência.

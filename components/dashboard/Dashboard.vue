@@ -90,10 +90,10 @@ const onYear = (e: Event) => { year.value = Number((e.target as HTMLSelectElemen
         </div>
 
         <div class="card">
-          <h2>Atividades por modalidade em {{ myYear.year }}</h2>
-          <p class="hint">Todas as modalidades do arquivo neste ano, independentemente do filtro de modalidade. A distância só aparece quando o arquivo a informa (musculação, por exemplo, não tem).</p>
-          <div class="tscroll" tabindex="0" role="region" aria-label="Atividades por modalidade (tabela; role para os lados se necessário)"><table>
-            <thead><tr><th scope="col">Modalidade</th><th scope="col">Atividades</th><th scope="col">Distância</th></tr></thead>
+          <h2>Registros por modalidade em {{ myYear.year }}</h2>
+          <p class="hint">Cada linha do arquivo conta uma vez (por isso o total de corridas aqui pode ser maior que o dos indicadores, onde as corridas do mesmo dia valem uma). Todas as modalidades do arquivo neste ano, independentemente do filtro de modalidade. A distância só aparece quando o arquivo a informa (musculação, por exemplo, não tem).</p>
+          <div class="tscroll" tabindex="0" role="region" aria-label="Registros por modalidade (tabela; role para os lados se necessário)"><table>
+            <thead><tr><th scope="col">Modalidade</th><th scope="col">Registros</th><th scope="col">Distância</th></tr></thead>
             <tbody>
               <tr v-for="t in myYear.types" :key="t.type">
                 <th scope="row">{{ t.label }}</th>
@@ -124,7 +124,7 @@ const onYear = (e: Event) => { year.value = Number((e.target as HTMLSelectElemen
       <div class="card">
         <h2>Totais por ano</h2>
         <div class="tscroll" tabindex="0" role="region" aria-label="Totais por ano (tabela; role para os lados se necessário)"><table>
-          <thead><tr><th scope="col">Ano</th><th scope="col">Distância</th><th scope="col">Atividades</th><th scope="col">Dias</th><th scope="col">Cobertura no arquivo</th></tr></thead>
+          <thead><tr><th scope="col">Ano</th><th scope="col">Distância</th><th scope="col">Corridas por dia</th><th scope="col">Dias</th><th scope="col">Cobertura no arquivo</th></tr></thead>
           <tbody>
             <tr v-for="y in evo.years" :key="y.year">
               <th scope="row">{{ y.year }}</th>

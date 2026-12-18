@@ -93,6 +93,7 @@ export function buildMyYear(i: DashboardInput): MyYear {
   const period = { from: days[0]!, to: days.at(-1)! }
 
   const missingDist = s.distanceMeters.missing
+  const noun = i.scope === undefined || i.scope === 'running' ? 'corridas' : 'atividades'
   const kpis: Kpi[] = [
     {
       id: 'distance', label: 'Distância total', value: s.distanceMeters.value === undefined ? UNAVAILABLE : formatKm(s.distanceMeters.value, 1).replace(/\s?km$/, ''), unit: s.distanceMeters.value === undefined ? undefined : 'km',
@@ -101,8 +102,9 @@ export function buildMyYear(i: DashboardInput): MyYear {
       unavailable: s.distanceMeters.value === undefined,
     },
     {
-      id: 'count', label: 'Atividades registradas', value: formatInteger(s.activityCount),
-      definition: 'Cada linha do arquivo conta uma vez. Aquecimento, treino principal e desaquecimento no mesmo dia contam como atividades separadas.',
+      id: 'count', label: noun === 'corridas' ? 'Corridas' : 'Atividades', value: formatInteger(s.sessionCount),
+      definition: 'Corridas do mesmo dia contam como uma (o relógio costuma gravar aquecimento, parte principal e desaquecimento em linhas separadas). Outras modalidades contam uma a uma. Distância e tempo somam todas as linhas.',
+      coverage: s.activityCount !== s.sessionCount ? `${formatInteger(s.activityCount)} registros no arquivo.` : undefined,
     },
     {
       id: 'time', label: 'Tempo cronometrado', value: s.timerTimeSeconds.value === undefined ? UNAVAILABLE : formatHours(s.timerTimeSeconds.value, 1).replace(/\s?h$/, ''), unit: s.timerTimeSeconds.value === undefined ? undefined : 'h',
@@ -115,9 +117,9 @@ export function buildMyYear(i: DashboardInput): MyYear {
       definition: 'Dias locais distintos com pelo menos uma atividade do filtro.',
     },
     {
-      id: 'average', label: 'Distância média por atividade', value: s.averageDistanceMeters === undefined ? UNAVAILABLE : formatKm(s.averageDistanceMeters, 1).replace(/\s?km$/, ''), unit: s.averageDistanceMeters === undefined ? undefined : 'km',
-      definition: 'Distância total dividida pelo número de atividades que têm distância.',
-      unavailable: s.averageDistanceMeters === undefined,
+      id: 'average', label: noun === 'corridas' ? 'Distância média por corrida' : 'Distância média por atividade', value: s.averageSessionDistanceMeters === undefined ? UNAVAILABLE : formatKm(s.averageSessionDistanceMeters, 1).replace(/\s?km$/, ''), unit: s.averageSessionDistanceMeters === undefined ? undefined : 'km',
+      definition: 'Distância total dividida pelo número de corridas (as do mesmo dia valem uma) que têm distância.',
+      unavailable: s.averageSessionDistanceMeters === undefined,
     },
     {
       id: 'longest', label: 'Maior atividade', value: longest ? formatKm(longest.distanceMeters!, 2).replace(/\s?km$/, '') : UNAVAILABLE, unit: longest ? 'km' : undefined,
@@ -195,7 +197,7 @@ export function buildEvolution(i: DashboardInput): Evolution {
   const years: YearRow[] = yearNums.map((y) => {
     const s = summarize(filterActivities(i.activities, { year: y, scope: i.scope, includeIndoor: i.includeIndoor }))
     const c = coverageText(y, i.range)
-    return { year: y, distanceMeters: s.distanceMeters.value, activityCount: s.activityCount, activeDays: s.activeDays, coverage: c.kind, coverageText: yearCoverageLabel(y, c.kind, first!, last!) }
+    return { year: y, distanceMeters: s.distanceMeters.value, activityCount: s.sessionCount, activeDays: s.activeDays, coverage: c.kind, coverageText: yearCoverageLabel(y, c.kind, first!, last!) }
   })
 
   const c = compareYearOverYear(i.activities, i.year, i.range, { scope: i.scope, includeIndoor: i.includeIndoor })
