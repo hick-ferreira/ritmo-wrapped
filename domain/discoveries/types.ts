@@ -21,6 +21,8 @@ export type ChartData =
   /** `reference`: terceira barra só de referência (ex.: ano anterior inteiro), desenhada sem destaque. */
   | { kind: 'compare'; a: { label: string; value: number; text: string }; b: { label: string; value: number; text: string }; reference?: { label: string; value: number; text: string } }
   | { kind: 'ring'; value: number; label: string }
+  /** Duas ou mais linhas lado a lado (ex.: melhor ritmo por faixa de distância): rótulo, número grande, unidade e detalhe. */
+  | { kind: 'duo'; rows: { label: string; value: string; unit: string; detail: string }[] }
   /** Placar de encerramento: números já calculados em outras cenas, lado a lado (2 a 4 células). */
   | { kind: 'scoreboard'; cells: { value: string; unit?: string; label: string }[] }
 
@@ -46,6 +48,8 @@ export type Discovery = {
   /** Valor verificável sem formatação (metros, segundos, contagem, ano…). */
   rawValue: number | string
   explanation: string
+  /** Texto curto do card, quando a explicação completa repetiria números que o próprio gráfico já mostra. A explicação completa segue no painel e no texto alternativo. */
+  cardText?: string
   visual: VisualHint
   evidence: {
     metric: string

@@ -103,6 +103,22 @@ describe('Meu ano', () => {
   })
 })
 
+describe('melhor ritmo por faixa no painel', () => {
+  const r = (date: string, km: number, pace: number) => act({ date: `${date}T07:00:00`, km, timer: Math.round(km * pace), pace })
+  const list = [r('2025-04-01', 8, 300), r('2025-04-08', 6, 290), r('2025-04-15', 3, 270), r('2025-04-22', 4.5, 280), r('2025-04-29', 1.5, 200)]
+  const m = buildMyYear(base({ activities: list }))
+  it('faixa de 5 km ou mais: 6 km a 4:50; faixa de 2 a 5 km: 3 km a 4:30; menores que 2 km não contam', () => {
+    expect(m.best).toMatchObject({ range: '5 km ou mais', pace: '4:50/km', distanceMeters: 6000 })
+    expect(m.bestShort).toMatchObject({ range: 'de 2 a 5 km', pace: '4:30/km', distanceMeters: 3000 })
+    expect(m.bestShort!.definition).toContain('não é recorde pessoal')
+  })
+  it('sem atividade na faixa curta, só a longa aparece', () => {
+    const only = buildMyYear(base({ activities: [r('2025-04-01', 8, 300), r('2025-04-08', 6, 290)] }))
+    expect(only.best).toBeDefined()
+    expect(only.bestShort).toBeUndefined()
+  })
+})
+
 describe('cobertura', () => {
   it('ano inteiro, parcial e sem dados', () => {
     expect(coverageText(2025, range).kind).toBe('range-spans-year')

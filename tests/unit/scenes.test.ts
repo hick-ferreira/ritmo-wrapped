@@ -272,3 +272,21 @@ describe('números criativos nos cards', () => {
     }
   })
 })
+
+// ---------- Melhor ritmo em duas faixas ----------
+describe('melhor ritmo: duas faixas no mesmo card', () => {
+  const plain = (svg: string) => [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]!).join(' | ').replace(/\u00A0/g, ' ')
+  const duos = sets.flatMap(({ s, all }) => all.filter((d) => d.chart?.kind === 'duo').map((d) => ({ s, d })))
+  it('o conjunto de QA tem ao menos um card com as duas faixas', () => {
+    expect(duos.length).toBeGreaterThan(0)
+  })
+  it('as duas faixas aparecem inteiras (rótulo, ritmo, unidade e detalhe), sem sobreposição, em todos os formatos e paletas', () => {
+    for (const { s, d } of duos) for (const f of formats) for (const palette of PALETTE_IDS) {
+      const sc = renderScene(d, { format: f, palette, measure: heuristicMeasurer })
+      const t = plain(sc.svg)
+      const rows = (d.chart as { rows: { label: string; value: string; unit: string; detail: string }[] }).rows
+      expect(sc.overflow, `${s.id}/${f}/${palette}`).toBe(false)
+      for (const r of rows) for (const piece of [r.label, r.value, r.unit, r.detail]) expect(t, `${f}/${palette}: ${piece}`).toContain(piece)
+    }
+  })
+})

@@ -228,3 +228,21 @@ describe('contagem de corridas por dia (partes do mesmo treino valem uma)', () =
     expect([m.activityCount, m.sessionCount]).toEqual([3, 2])
   })
 })
+
+describe('melhor ritmo por faixa de distância', () => {
+  const r = (km: number, pace: number, day: string) => act({ date: `2025-04-${day}T07:00:00`, km, timer: Math.round(km * pace), pace })
+  const list = [r(1.5, 210, '01'), r(2.0, 250, '02'), r(3.0, 270, '03'), r(4.99, 262, '04'), r(5.0, 290, '05'), r(6.0, 285, '06'), r(10.0, 300, '07')]
+  it('faixa de 2 a 5 km: o início é inclusivo e o fim é exclusivo (5,00 km já é da faixa longa)', () => {
+    expect(fastestAveragePace(list, 2000, 5000)).toBe(list[1]) // 250 s/km em exatamente 2,00 km: o início é inclusivo
+    expect(fastestAveragePace(list.slice(2), 2000, 5000)).toBe(list[3]) // sem o de 2,00 km: 262 s/km em 4,99 km
+    expect(fastestAveragePace([list[4]!], 2000, 5000)).toBeUndefined() // 5,00 km exatos não pertencem à faixa curta
+    expect(fastestAveragePace(list, 5000)).toBe(list[5]) // 285 s/km em 6 km (5,00 km tem 290)
+  })
+  it('abaixo de 2 km nunca entra: 1,5 km a 3:30 é mais rápido que todos e fica de fora', () => {
+    expect(fastestAveragePace(list, 2000, 5000)).not.toBe(list[0])
+    expect(fastestAveragePace(list, 0)).toBe(list[0])
+  })
+  it('sem atividade na faixa, não há resultado (nada é inventado)', () => {
+    expect(fastestAveragePace([list[6]!], 2000, 5000)).toBeUndefined()
+  })
+})

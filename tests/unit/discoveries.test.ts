@@ -619,3 +619,64 @@ describe('contagem por corrida e placar com dia feito em partes', () => {
     expect(w!.explanation).toContain('em 4 corridas')
   })
 })
+
+describe('melhor ritmo: duas faixas no mesmo card', () => {
+  const r = (km: number, pace: number, date: string, indoor = false) => act({ date: `${date}T07:00:00`, km, timer: Math.round(km * pace), pace, indoor })
+  const base = [
+    r(8, 300, '2025-03-02'), r(6, 290, '2025-03-10'), r(10, 310, '2025-03-17'), // faixa de 5 km ou mais: melhor 6 km a 4:50
+    r(3, 270, '2025-03-05'), r(4.5, 280, '2025-03-12'), r(2.5, 275, '2025-03-19'), // faixa de 2 a 5 km: melhor 3 km a 4:30
+    r(1.5, 200, '2025-03-21'), // abaixo de 2 km: ignorada
+    r(10, 240, '2025-03-23', true), // esteira: ignorada
+  ]
+  const best = (acts: Activity[]) => evaluateAll({ activities: acts, year: 2025, range: range(acts) }).find((d) => d.id === 'best-pace')
+  it('mostra o melhor ritmo de 5 km ou mais e o de 2 a 5 km, sem esteira e sem atividades menores que 2 km', () => {
+    const d = best(base)!
+    expect(d.chart).toEqual({
+      kind: 'duo',
+      rows: [
+        { label: '5 km ou mais', value: '4:50', unit: '/km', detail: '6,00 km \u00B7 10/03' },
+        { label: 'de 2 a 5 km', value: '4:30', unit: '/km', detail: '3,00 km \u00B7 05/03' },
+      ],
+    })
+    expect(d.headline).toEqual({ value: '4:50', unit: '/km' }) // o destaque segue sendo a faixa longa
+    expect(d.explanation).toContain('Em atividades de 5 km ou mais: 4:50/km em 6,00 km')
+    expect(d.explanation).toContain('Em atividades de 2 a 5 km: 4:30/km em 3,00 km')
+    expect(d.subjectActivityIds).toHaveLength(2)
+    expect(d.limitations.join(' ')).toContain('Cada faixa é comparada à parte')
+  })
+  it('só há faixa longa: card simples com o número, sem gráfico duplo', () => {
+    const d = best(base.filter((a) => a.distanceMeters! >= 5000))!
+    expect(d.chart).toBeUndefined()
+    expect(d.headline.value).toBe('4:50')
+    expect(d.explanation).not.toContain('2 a 5 km')
+  })
+  it('só há faixa curta: o destaque é o melhor de 2 a 5 km', () => {
+    const d = best(base.filter((a) => a.distanceMeters! < 5000 && a.distanceMeters! >= 2000))!
+    expect(d.chart).toBeUndefined()
+    expect(d.headline.value).toBe('4:30')
+    expect(d.explanation).toContain('Em atividades de 2 a 5 km')
+    expect(d.explanation).not.toContain('5 km ou mais')
+  })
+  it('só atividades abaixo de 2 km: a cena não existe', () => {
+    expect(best([r(1.5, 200, '2025-03-21'), r(1.2, 210, '2025-03-22')])).toBeUndefined()
+  })
+})
+
+describe('rodapé das métricas que nunca usam esteira', () => {
+  const withTreadmill = [
+    act({ date: '2025-03-02T07:00:00', km: 8, timer: 2400, pace: 300, up: 50 }), act({ date: '2025-03-09T07:00:00', km: 6, timer: 1800, pace: 300, up: 40 }),
+    act({ date: '2025-03-12T07:00:00', km: 10, timer: 3000, pace: 300, indoor: true }), act({ date: '2025-03-16T07:00:00', km: 7, timer: 2100, pace: 300, up: 60 }),
+    act({ date: '2025-03-19T07:00:00', km: 5, timer: 1500, pace: 300, up: 30 }), act({ date: '2025-03-23T07:00:00', km: 9, timer: 2700, pace: 300, up: 70 }),
+  ]
+  const all = evaluateAll({ activities: withTreadmill, year: 2025, range: range(withTreadmill) })
+  it('ritmo mais rápido e subida dizem "sem esteira" (a métrica as exclui), enquanto o total diz "com esteira"', () => {
+    expect(all.find((d) => d.id === 'best-pace')!.evidence.indoor).toBe('excluida')
+    expect(all.find((d) => d.id === 'elevation-total')!.evidence.indoor).toBe('excluida')
+    expect(all.find((d) => d.id === 'total-distance')!.evidence.indoor).toBe('incluida')
+  })
+  it('sem nenhuma esteira no arquivo, não há o que dizer sobre esteira', () => {
+    const none = withTreadmill.filter((a) => !a.indoor)
+    const r = evaluateAll({ activities: none, year: 2025, range: range(none) })
+    expect(r.find((d) => d.id === 'best-pace')!.evidence.indoor).toBe('nenhuma')
+  })
+})

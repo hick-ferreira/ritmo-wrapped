@@ -94,7 +94,7 @@ npm run build        # build de produção
 ## Privacidade e armazenamento
 - O CSV é lido no navegador; nada é enviado a servidores, e não há login nem cadastro.
 - Por padrão os dados ficam só na memória da aba e somem ao recarregar.
-- Opcional: “Lembrar neste navegador” guarda no IndexedDB (neste aparelho) apenas data/hora, modalidade, distância, tempos, ritmo médio e elevação. Título, frequência cardíaca, cadência, calorias e o CSV não são guardados.
+- Opcional: “Lembrar neste navegador”, oferecido na revisão, antes de confirmar (desmarcado por padrão). Depois, ao reabrir o site (inclusive depois de uma atualização dele), os dados abrem sozinhos e só se importa um arquivo quando houver um novo, somado sem repetir. Guarda no IndexedDB (neste aparelho) apenas data/hora, modalidade, distância, tempos, ritmo médio e elevação. Título, frequência cardíaca, cadência, calorias e o CSV não são guardados.
 - “Apagar meus dados” (ou desmarcar a opção) remove tudo e confere. Para apagar manualmente: ferramentas do navegador → Aplicativo/Armazenamento → IndexedDB → `ritmo-wrapped`.
 - Importar de novo o mesmo arquivo não duplica atividades: o app informa quantas já estavam salvas.
 

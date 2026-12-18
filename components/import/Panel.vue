@@ -41,7 +41,7 @@
         </div>
       </section>
       <p v-else class="hint">
-        Privacidade: por padrão nada é guardado. Depois de importar, você pode escolher “Lembrar neste navegador”; só então os dados ficam neste aparelho, e podem ser apagados quando quiser.
+        Privacidade: por padrão nada é guardado. Ao confirmar a importação, você pode escolher “Lembrar neste navegador”; só então os dados ficam neste aparelho (e abrem sozinhos nas próximas visitas), e podem ser apagados quando quiser.
       </p>
     </template>
 
@@ -202,6 +202,15 @@
         <label><input v-model="mode" type="radio" value="replace"> Usar só este arquivo e substituir o que está salvo</label>
       </fieldset>
 
+      <fieldset v-if="!storage.state.saved && storage.state.supported" class="card">
+        <legend><strong>Da próxima vez</strong></legend>
+        <label class="remember"><input v-model="remember" type="checkbox"> <span><strong>Lembrar neste navegador</strong>, para não precisar subir o arquivo de novo</span></label>
+        <p class="hint">
+          Opcional. Guardamos neste aparelho (nada é enviado) só data e hora, modalidade, distância, tempos, ritmo médio e subida de cada atividade. Não guardamos título, frequência cardíaca, cadência, calorias nem o arquivo CSV.
+          Ao reabrir o site, seus dados abrem sozinhos; você só importa um arquivo quando tiver um novo. Dá para apagar tudo quando quiser.
+        </p>
+      </fieldset>
+
       <div class="actions">
         <button class="btn primary" type="button" :disabled="!canConfirm" @click="onConfirm">Confirmar importação</button>
         <button class="btn" type="button" @click="cancel">Cancelar</button>
@@ -235,6 +244,8 @@ import { countRepeated, mergeActivities } from '~/services/storage/stored'
 const { state, canConfirm, loadFile, updateOptions, confirm, cancel } = useImport()
 const storage = useStorage()
 const mode = ref<'merge' | 'replace'>('merge')
+/** Opt-in explícito: desligado por padrão. Quem já guarda dados mantém o consentimento dado antes. */
+const remember = ref(false)
 /** Quantas atividades deste arquivo já estão entre as salvas neste navegador (mesmos ids). */
 const repeated = computed(() => (storage.state.saved && report.value ? countRepeated(storage.savedIds.value, report.value.activities) : 0))
 const merged = computed(() => (storage.state.saved && report.value ? mergeActivities(storage.savedActivities.value, report.value.activities as Activity[]) : undefined))
@@ -243,7 +254,7 @@ async function onConfirm() {
   const useMerge = !!storage.state.saved && mode.value === 'merge' && !!merged.value
   confirm(useMerge ? merged.value!.merged : undefined)
   // Só regrava se o usuário já tinha optado por guardar; o consentimento anterior continua valendo para o conjunto resultante.
-  if (storage.state.saved) await storage.remember(state.activities as Activity[])
+  if (storage.state.saved || remember.value) await storage.remember(state.activities as Activity[])
 }
 const report = computed(() => state.report)
 const dragging = ref(false)

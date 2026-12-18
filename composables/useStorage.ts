@@ -35,11 +35,17 @@ async function init() {
   state.supported = idbSupported()
   try {
     if (state.supported) {
-      const d = readDataset(await getStore().load())
+      const raw = await getStore().load()
+      const d = readDataset(raw)
       if (d && d.activities.length) {
         state.savedActivities = d.activities
         state.saved = describe(d.activities, d.meta!)
         if (d.dropped) state.notice = `${d.dropped} registro(s) salvos estavam inválidos e foram ignorados.`
+        // Dados que o usuário escolheu guardar abrem sozinhos: depois de uma atualização do site, não é preciso subir o arquivo de novo.
+        if (useImport().state.status === 'idle') useImport().loadStored([...d.activities])
+      } else if (raw && Array.isArray(raw.activities) && raw.activities.length) {
+        // Há algo guardado, mas não foi possível ler (versão desconhecida): avisa em vez de parecer que nunca existiu.
+        state.notice = 'Os dados guardados neste navegador foram gravados por outra versão do aplicativo e não puderam ser lidos. Importe o CSV novamente para guardá-los de novo.'
       }
     }
   } catch {

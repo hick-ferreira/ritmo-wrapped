@@ -121,3 +121,23 @@ describe('armazenamento (contrato com memória)', () => {
     expect(readDataset(await st.load())!.activities).toHaveLength(1)
   })
 })
+
+describe('compatibilidade entre versões do aplicativo (atualizar o site não pode exigir novo upload)', () => {
+  // Retrato CONGELADO do formato v1 gravado no navegador do usuário. Se alguém mudar o formato, este teste obriga a escrever uma migração.
+  const v1 = {
+    meta: { version: 1, savedAt: '2026-12-18T10:00:00.000Z', count: 2 },
+    activities: [
+      { id: 'a1', normalizedType: 'run', startDate: '2026-03-01T07:00:00', distanceMeters: 5000, timerTimeSeconds: 1500, averagePaceSecondsPerKm: 300 },
+      { id: 'a2', normalizedType: 'run', indoor: true, startDate: '2026-03-02T18:30:00', distanceMeters: 8000, timerTimeSeconds: 2400, elevationGainMeters: 40 },
+    ],
+  }
+  it('o formato v1 gravado hoje continua legível por versões futuras', () => {
+    expect(STORAGE_VERSION).toBe(1)
+    const r = readDataset(structuredClone(v1))!
+    expect(r.dropped).toBe(0)
+    expect(r.activities.map((a) => [a.id, a.distanceMeters, a.indoor])).toEqual([['a1', 5000, undefined], ['a2', 8000, true]])
+  })
+  it('versão desconhecida não é lida (e o aplicativo avisa em vez de apagar): readDataset devolve indefinido', () => {
+    expect(readDataset({ ...structuredClone(v1), meta: { ...v1.meta, version: 99 } })).toBeUndefined()
+  })
+})

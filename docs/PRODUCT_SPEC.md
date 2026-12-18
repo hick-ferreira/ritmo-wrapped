@@ -148,7 +148,7 @@ Não falhar silenciosamente. Permitir cancelar antes de salvar.
 - Explicar onde os dados ficam armazenados.
 - Botão “Apagar meus dados” com confirmação.
 - Se persistência for usada, documentar como remover os dados.
-- **Decisão (Fase 9):** persistência opcional no IndexedDB do navegador, desligada por padrão ("Lembrar neste navegador"). Guarda apenas data/hora, modalidade, distância, tempos, ritmo médio e elevação; nunca título, frequência cardíaca, cadência, calorias nem o CSV. "Apagar meus dados" (e desmarcar a opção) remove memória e banco e confere que não restou nada. Reimportar o mesmo arquivo não duplica atividades (mesmo id).
+- **Decisão (Fase 9):** persistência opcional no IndexedDB do navegador, desligada por padrão ("Lembrar neste navegador"), oferecida na revisão da importação. Com ela ligada, os dados abrem sozinhos nas próximas visitas e só um arquivo novo é pedido. Guarda apenas data/hora, modalidade, distância, tempos, ritmo médio e elevação; nunca título, frequência cardíaca, cadência, calorias nem o CSV. "Apagar meus dados" (e desmarcar a opção) remove memória e banco e confere que não restou nada. Reimportar o mesmo arquivo não duplica atividades (mesmo id).
 - Não incluir coordenadas GPS em cards, salvo pedido explícito e futuro.
 
 ## 12. Critérios de aceite do produto

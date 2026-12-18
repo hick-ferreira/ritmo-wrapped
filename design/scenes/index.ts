@@ -64,7 +64,7 @@ function renderSceneOnce(d: Discovery, o: SceneOptions): Scene {
 
   // ----- textos -----
   const title = o.title ?? d.title
-  const explanation = o.subtitle ?? d.explanation
+  const explanation = o.subtitle ?? d.cardText ?? d.explanation
   // Rodapé do card: só o que situa o número (recorte, período, esteira). A definição técnica da métrica fica no painel ("Origem e limitações").
   const indoor = d.evidence.indoor === 'incluida' ? ' · com esteira' : d.evidence.indoor === 'excluida' ? ' · sem esteira' : ''
   const foot = fitWrapped(`${d.evidence.scope} · ${formatShortRange(d.evidence.period.from, d.evidence.period.to)}${indoor}`, innerW, TYPE.footnote, TYPE.footnote, 3, 'text', 400, measure)
@@ -72,7 +72,7 @@ function renderSceneOnce(d: Discovery, o: SceneOptions): Scene {
 
   const maxTitle = special ? TYPE.title[o.format] * 1.1 : TYPE.title[o.format]
   const maxExplLines = o.format === 'story' ? 8 : o.format === 'feed' ? 6 : 5
-  const minHero = d.chart?.kind === 'scoreboard' ? 440 : d.chart?.kind === 'compare' && d.chart.reference ? 520 : MIN_HERO[d.visual === 'big-number' && special ? 'big-number' : d.visual] ?? 300
+  const minHero = d.chart?.kind === 'duo' ? 480 : d.chart?.kind === 'scoreboard' ? 440 : d.chart?.kind === 'compare' && d.chart.reference ? 520 : MIN_HERO[d.visual === 'big-number' && special ? 'big-number' : d.visual] ?? 300
   const headerH = 70
   // O placar já é a explicação do encerramento (a frase repetiria os mesmos números); se o usuário editar o subtítulo, ele aparece.
   const drawExpl = !(d.chart?.kind === 'scoreboard' && o.subtitle === undefined)

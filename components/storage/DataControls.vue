@@ -54,6 +54,7 @@ async function eraseAll() {
     <p v-else-if="storage.state.notice" class="msg info" role="status">{{ storage.state.notice }}</p>
 
     <div class="actions">
+      <button v-if="remembered" class="btn" type="button" :disabled="storage.state.busy" @click="imp.cancel()">Adicionar arquivo novo</button>
       <button class="btn" type="button" :disabled="storage.state.busy" @click="eraseAll">Apagar meus dados</button>
     </div>
   </section>

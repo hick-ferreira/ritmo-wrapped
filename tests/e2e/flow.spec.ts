@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { EXPECTED, file, syntheticYear } from './data'
+import { csv, row } from '../fixtures/synthetic-garmin-csv'
 
 /** Bloqueia e registra qualquer requisição fora do servidor local (privacidade: nada pode sair do navegador). */
 async function guardNetwork(page: Page) {
@@ -142,10 +143,11 @@ test('privacidade: por padrão nada é gravado; "Lembrar" grava só o mínimo; a
   const raw = JSON.stringify(saved)
   for (const proibido of ['name', 'rawType', 'HeartRate', 'Cadence', 'calories', 'Sintética']) expect(raw).not.toContain(proibido)
 
+  // Depois de recarregar (por exemplo, após uma atualização do site), os dados guardados abrem sozinhos: sem pedir o arquivo.
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Dados salvos neste navegador' })).toBeVisible()
-  await page.getByRole('button', { name: 'Abrir dados salvos' }).click()
   await page.locator('.frame svg').waitFor()
+  await expect(page.getByText(/Abrimos os dados que você guardou neste navegador/)).toBeVisible()
+  await expect(page.locator('input[type=file]')).toHaveCount(0)
   await page.getByRole('tab', { name: /Painel/ }).click()
   await expect(page.locator('.kpi').filter({ has: page.locator('dt', { hasText: /^Distância total$/ }) })).toContainText('1.300')
 
@@ -168,11 +170,59 @@ test('reimportar o mesmo arquivo não duplica atividades', async ({ page }) => {
   await page.getByLabel(/Lembrar neste navegador/).check()
   await expect(page.getByText(/Guardado neste navegador:/)).toBeVisible()
   await page.reload()
+  await page.locator('.frame svg').waitFor() // abre sozinho
+  await page.getByRole('button', { name: 'Adicionar arquivo novo' }).first().click()
   await page.locator('input[type=file]').setInputFiles(file())
   await expect(page.getByText(/já estão entre elas/)).toContainText('157 das 157')
   await page.getByRole('button', { name: 'Confirmar importação' }).click()
   await page.locator('.frame svg').waitFor()
   await expect(page.getByText(/Guardado neste navegador:/)).toContainText('157 atividades')
+})
+
+test('lembrar já na revisão: nas próximas visitas abre sozinho e só um arquivo novo é pedido', async ({ page }) => {
+  const net = await guardNetwork(page)
+  await page.goto('/')
+  await page.locator('input[type=file]').setInputFiles(file())
+  // Opt-in explícito, desligado por padrão, no momento de confirmar.
+  const lembrar = page.getByLabel(/Lembrar neste navegador, para não precisar subir/)
+  await expect(lembrar).not.toBeChecked()
+  expect(await idbNames(page)).not.toContain('ritmo-wrapped')
+  await lembrar.check()
+  await page.getByRole('button', { name: 'Confirmar importação' }).click()
+  await page.locator('.frame svg').waitFor()
+  await expect(page.getByText(/Guardado neste navegador:/)).toContainText('157 atividades')
+
+  // Nova visita: sem pedir arquivo.
+  await page.reload()
+  await page.locator('.frame svg').waitFor()
+  await expect(page.locator('input[type=file]')).toHaveCount(0)
+
+  // Arquivo novo (3 corridas que ainda não estão entre as guardadas): são somadas às guardadas (157 + 3 = 160).
+  await page.getByRole('button', { name: 'Adicionar arquivo novo' }).first().click()
+  const novo = csv(
+    row({ type: 'Corrida', date: '2026-01-06 07:00:00', dist: '10.00', time: '00:50:00', moving: '00:50:00', speed: '5:00' }),
+    row({ type: 'Corrida', date: '2026-01-08 07:00:00', dist: '8.00', time: '00:40:00', moving: '00:40:00', speed: '5:00' }),
+    row({ type: 'Corrida', date: '2026-01-11 07:00:00', dist: '12.00', time: '01:00:00', moving: '01:00:00', speed: '5:00' }),
+  )
+  await page.locator('input[type=file]').setInputFiles(file(novo, 'novo.csv'))
+  await expect(page.getByText(/Nenhuma das atividades deste arquivo está entre elas/)).toBeVisible()
+  await expect(page.getByText(/resultado: 160 atividades, 3 novas/)).toBeVisible()
+  await page.getByRole('button', { name: 'Confirmar importação' }).click()
+  await page.locator('.frame svg').waitFor()
+  await expect(page.getByText(/Guardado neste navegador:/)).toContainText('160 atividades')
+  await page.reload()
+  await page.locator('.frame svg').waitFor()
+  await expect(page.getByText(/Guardado neste navegador:/)).toContainText('160 atividades')
+  expect(net.external).toEqual([])
+  expect(net.errors).toEqual([])
+})
+
+test('sem optar por lembrar, nada é guardado e a próxima visita pede o arquivo', async ({ page }) => {
+  await importAndConfirm(page)
+  expect(await idbNames(page)).not.toContain('ritmo-wrapped')
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Seu ano em movimento')
+  await expect(page.locator('input[type=file]')).toHaveCount(1)
 })
 
 test('o programa só usa o mínimo de rede: nenhuma requisição externa em todo o fluxo', async ({ page }) => {

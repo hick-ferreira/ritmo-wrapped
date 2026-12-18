@@ -79,6 +79,31 @@ function scoreboard(c: HeroCtx, year: string, cells: { value: string; unit?: str
   return out
 }
 
+// ---------- duas faixas lado a lado (ex.: melhor ritmo por distância) ----------
+/** Linhas empilhadas: rótulo da faixa, número grande com unidade e um detalhe curto (distância e data). */
+function duo(c: HeroCtx, rows: { label: string; value: string; unit: string; detail: string }[]): string {
+  const { rect: R, pal, measure } = c
+  const n = rows.length
+  const rowGap = 30, labelSize = 32, detailSize = 32, pad = 20
+  const rowH = (R.h - (n - 1) * rowGap) / n
+  const avail = rowH - pad - labelSize * 1.3 - 14 - detailSize * 1.5
+  // Um só tamanho de número para todas as linhas (alinhamento limpo), o maior em que a mais larga cabe.
+  let size = Math.max(60, Math.min(190, avail / 0.74))
+  const widthAt = (r: { value: string; unit: string }, s: number) => measure(r.value, s, 'display', 700) + s * 0.12 + measure(r.unit, s * 0.34, 'display', 600)
+  while (size > 60 && rows.some((r) => widthAt(r, size) > R.w)) size -= 4
+  let out = ''
+  rows.forEach((row, i) => {
+    const y = R.y + i * (rowH + rowGap)
+    out += rect(R.x, y, R.w, i === 0 ? 6 : 3, i === 0 ? pal.accent : pal.line)
+    out += txt(R.x, y + pad + labelSize * 0.85, row.label, { size: labelSize, role: 'display', weight: 600, fill: pal.accentTextSafe ? pal.accent : pal.muted, ls: 2 })
+    const base = y + pad + labelSize * 1.3 + 14 + size * 0.74
+    out += txt(R.x, base, row.value, { size, role: 'display', weight: 700, fill: pal.ink })
+    out += txt(R.x + measure(row.value, size, 'display', 700) + size * 0.12, base, row.unit, { size: size * 0.34, role: 'display', weight: 600, fill: pal.accentTextSafe ? pal.accent : pal.ink })
+    out += txt(R.x, base + detailSize * 1.3, row.detail, { size: detailSize, weight: 400, fill: pal.muted })
+  })
+  return out
+}
+
 /** Linha de complemento (equivalência, conversão ou diferença observada) + selo da sua natureza. */
 export function complementBlock(x: number, y: number, lines: string[], size: number, tag: string, pal: Palette): string {
   let out = ''
@@ -255,6 +280,8 @@ export function renderChartHero(c: HeroCtx, chart: ChartData | undefined, headli
         labelMin: (v) => `${formatInteger(Math.round(v / 1000))} km`,
       })
     }
+    case 'duo':
+      return duo(c, chart.rows)
     case 'scoreboard':
       return scoreboard(c, headline.value, chart.cells)
     case 'week':

@@ -48,10 +48,11 @@ export function aggregatePace(list: readonly Activity[], basis: PaceBasis = 'tim
  * Melhor ritmo médio de uma atividade ("melhor resultado encontrado nos dados importados").
  * Só considera atividades com distância mínima, para não comparar trechos curtos com longos.
  * NÃO é recorde de 1/5/10 km: o CSV de resumo não tem parciais.
+ * `maxDistanceMeters` (exclusivo) permite uma faixa, por exemplo de 2 a 5 km.
  */
-export function fastestAveragePace(list: readonly Activity[], minDistanceMeters = 5000): Activity | undefined {
+export function fastestAveragePace(list: readonly Activity[], minDistanceMeters = 5000, maxDistanceMeters = Infinity): Activity | undefined {
   return [...list]
-    .filter((a) => isPositiveFinite(a.averagePaceSecondsPerKm) && isPositiveFinite(a.distanceMeters) && a.distanceMeters >= minDistanceMeters)
+    .filter((a) => isPositiveFinite(a.averagePaceSecondsPerKm) && isPositiveFinite(a.distanceMeters) && a.distanceMeters >= minDistanceMeters && a.distanceMeters < maxDistanceMeters)
     .sort((a, b) => a.averagePaceSecondsPerKm! - b.averagePaceSecondsPerKm! || byStart(a, b))[0]
 }
 

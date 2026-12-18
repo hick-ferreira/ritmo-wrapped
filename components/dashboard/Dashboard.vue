@@ -104,10 +104,15 @@ const onYear = (e: Event) => { year.value = Number((e.target as HTMLSelectElemen
           </table></div>
         </div>
 
-        <div v-if="myYear.best" class="card">
-          <h2>Melhor resultado encontrado nos dados importados</h2>
-          <p class="big">{{ myYear.best.pace }} <small>em {{ formatKm(myYear.best.distanceMeters, 2) }}, {{ formatDateBR(myYear.best.date) }}</small></p>
-          <p class="hint">{{ myYear.best.definition }}</p>
+        <div v-if="myYear.best || myYear.bestShort" class="card">
+          <h2>Melhor ritmo encontrado nos dados importados</h2>
+          <template v-for="r in [myYear.best, myYear.bestShort]" :key="r?.range">
+            <template v-if="r">
+              <h3 class="range">{{ r.range }}</h3>
+              <p class="big">{{ r.pace }} <small>em {{ formatKm(r.distanceMeters, 2) }}, {{ formatDateBR(r.date) }}</small></p>
+              <p class="hint">{{ r.definition }}</p>
+            </template>
+          </template>
         </div>
 
         <details class="card">
@@ -190,6 +195,7 @@ select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid
 .kpi .cov { font-size: .8rem; color: var(--warn); margin-top: 6px; }
 .bar { display: inline-block; height: 10px; background: var(--accent); vertical-align: middle; border-radius: 2px; min-width: 2px; }
 .big { font-size: 2rem; font-weight: 800; margin: 4px 0; }
+.range { font-size: 1rem; margin: 14px 0 0; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .big small { font-size: 1rem; font-weight: 600; color: var(--muted); margin-left: .3em; }
 .pace { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 summary { cursor: pointer; font-weight: 700; }

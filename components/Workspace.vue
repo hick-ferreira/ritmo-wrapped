@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import DataControls from '~/components/storage/DataControls.vue'
+import { useImport } from '~/composables/useImport'
+import { useStorage } from '~/composables/useStorage'
+import { formatInteger } from '~/utils/formatters'
+import { formatDateBR } from '~/utils/dates'
+
+const imp = useImport()
+const storage = useStorage()
 
 type Tab = 'retrospectiva' | 'painel'
 const TABS: { id: Tab; label: string }[] = [{ id: 'retrospectiva', label: 'Retrospectiva' }, { id: 'painel', label: 'Painel (Meu ano e Evolução)' }]
@@ -16,6 +23,11 @@ function onKey(e: KeyboardEvent) {
 
 <template>
   <div>
+    <p v-if="imp.state.source === 'saved' && storage.state.saved" class="msg info" role="status">
+      Abrimos os dados que você guardou neste navegador: {{ formatInteger(storage.state.saved.count) }} atividades
+      <template v-if="storage.state.saved.firstDate">({{ formatDateBR(storage.state.saved.firstDate) }} a {{ formatDateBR(storage.state.saved.lastDate!) }})</template>.
+      Exportou um arquivo novo do Garmin? <button class="btn" type="button" @click="imp.cancel()">Adicionar arquivo novo</button>
+    </p>
     <div role="tablist" aria-label="Áreas do aplicativo" class="ws-tabs" @keydown="onKey">
       <button v-for="t in TABS" :id="`ws-${t.id}`" :key="t.id" type="button" role="tab" :aria-selected="tab === t.id" :aria-controls="`ws-panel-${t.id}`" :tabindex="tab === t.id ? 0 : -1" :class="{ on: tab === t.id }" @click="tab = t.id">{{ t.label }}</button>
     </div>

@@ -19,6 +19,8 @@ const state = reactive({
   activities: [] as Activity[],
   /** Cobertura do conjunto em uso (vem da importação ou dos dados salvos). */
   coverage: null as Coverage | null,
+  /** De onde vêm os dados em uso: de um arquivo importado agora ou do que o usuário optou por guardar no navegador. */
+  source: null as 'file' | 'saved' | null,
 })
 
 // Bytes do arquivo: guardados fora do estado reativo, apenas para reanalisar ao mudar opções.
@@ -34,6 +36,7 @@ function reset() {
   state.report = null
   state.activities = []
   state.coverage = null
+  state.source = null
 }
 
 /** Processa o arquivo inteiramente no navegador: nenhum byte sai do dispositivo. */
@@ -79,6 +82,7 @@ function confirm(activities?: Activity[]) {
   state.activities = activities ?? state.report.activities
   state.coverage = coverageOf(state.activities)
   state.status = 'confirmed'
+  state.source = 'file'
   bytes = null // o arquivo bruto não é mais necessário
 }
 
@@ -88,6 +92,7 @@ function loadStored(activities: Activity[]) {
   state.activities = activities
   state.coverage = coverageOf(activities)
   state.status = 'confirmed'
+  state.source = 'saved'
 }
 
 /** Cancelar antes de confirmar descarta tudo; depois de confirmar, equivale a apagar os dados. */

@@ -30,6 +30,15 @@ function km(meters: number): string {
   return formatKmValue(meters, meters < 10_000 ? 2 : meters < 100_000 ? 1 : 0)
 }
 
+/**
+ * Métricas que nunca usam esteira (ritmo mais rápido, subida): o rodapé do card não pode dizer "com esteira" só porque
+ * o filtro do usuário a inclui nos outros números. Se há esteira no recorte, o rodapé diz "sem esteira".
+ */
+function withoutIndoor(ctx: Ctx, r: RuleResult): RuleResult {
+  if (typeof r === 'string' || !ctx.includeIndoor || ctx.summary.indoorCount === 0) return r
+  return { ...r, evidence: { ...r.evidence, indoor: 'excluida' } }
+}
+
 /** "corridas" quando o recorte é só corrida; senão "atividades". */
 const countNoun = (ctx: Ctx, n: number) => (ctx.scopeName === 'Corrida' ? (n === 1 ? 'corrida' : 'corridas') : n === 1 ? 'atividade' : 'atividades')
 
@@ -146,14 +155,14 @@ const elevation: Rule = {
     const e = elevationSummary(ctx.acts)
     if (e.meters === undefined) return 'sem dado de subida'
     if (e.coverage < 0.5) return `só ${pct(e.coverage)} das atividades ao ar livre têm subida (mínimo 50%)`
-    return make(ctx, {
+    return withoutIndoor(ctx, make(ctx, {
       id: 'elevation-total', role: 'escala', family: 'elevation', title: 'Para cima',
       headline: { value: formatInteger(e.meters), unit: 'm de subida' }, rawValue: e.meters, visual: 'big-number', score: 45,
       explanation: `Soma da subida total de ${formatInteger(e.counted)} atividades ao ar livre.`,
       metric: 'Soma de "Subida total" (esteira excluída)', used: e.counted, excluded: e.eligible - e.counted, cols: [COL.elevation],
       limits: ['Altitude vem do relógio e pode variar de aparelho para aparelho.', ...(everestComplement(e.meters) ? [`Equivalência ilustrativa: Monte Everest = ${new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2 }).format(EVEREST_METERS)} m (medição de 2020). A subida acumulada de várias corridas não é uma escalada contínua.`] : [])],
       complement: everestComplement(e.meters),
-    })
+    }))
   },
 }
 
@@ -443,16 +452,32 @@ const bestPace: Rule = {
   id: 'best-pace',
   run: (ctx) => {
     const pool = ctx.acts.filter((a) => !a.indoor)
-    const a = fastestAveragePace(pool, 5000)
-    if (!a) return 'nenhuma atividade ao ar livre de 5 km ou mais com ritmo médio válido'
-    return make(ctx, {
-      id: 'best-pace', role: 'destaque', family: 'peak-pace', title: 'Seu ritmo mais rápido',
-      headline: { value: formatPace(a.averagePaceSecondsPerKm).replace('/km', ''), unit: '/km' }, rawValue: a.averagePaceSecondsPerKm!, visual: 'big-number', score: 68,
-      explanation: `Em ${formatDayMonth(dayKey(a.startDate)!)}, ritmo médio de ${formatPace(a.averagePaceSecondsPerKm)} em ${formatKm(a.distanceMeters!, 2)}. É o melhor resultado encontrado nos dados importados, entre atividades de 5 km ou mais.`,
-      metric: 'Menor ritmo médio informado em atividades ≥ 5 km, sem esteira', used: pool.length, excluded: 0, cols: [COL.pace, COL.distance],
-      limits: ['Não é um recorde pessoal: o arquivo é um resumo e não tem parciais por quilômetro.'],
-      subjectActivityIds: [a.id],
+    // Duas faixas, para não comparar um trecho curto com uma corrida longa: 5 km ou mais, e de 2 a 5 km.
+    const long = fastestAveragePace(pool, 5000)
+    const short = fastestAveragePace(pool, 2000, 5000)
+    const found = [long, short].filter((a): a is Activity => !!a)
+    if (!found.length) return 'nenhuma atividade ao ar livre de 2 km ou mais com ritmo médio válido'
+    const rowOf = (a: Activity, label: string) => ({
+      label, value: formatPace(a.averagePaceSecondsPerKm).replace('/km', ''), unit: '/km',
+      detail: `${formatKmValue(a.distanceMeters!, 2)} km \u00B7 ${formatDayMonthShort(dayKey(a.startDate)!)}`,
     })
+    const sentence = (a: Activity, range: string) => `${range}: ${formatPace(a.averagePaceSecondsPerKm)} em ${formatKm(a.distanceMeters!, 2)}, em ${formatDayMonth(dayKey(a.startDate)!)}`
+    const main = long ?? short!
+    return withoutIndoor(ctx, make(ctx, {
+      id: 'best-pace', role: 'destaque', family: 'peak-pace', title: 'Seu ritmo mais rápido',
+      headline: { value: formatPace(main.averagePaceSecondsPerKm).replace('/km', ''), unit: '/km' }, rawValue: main.averagePaceSecondsPerKm!, visual: 'big-number', score: 68,
+      explanation: `${[long && sentence(long, 'Em atividades de 5 km ou mais'), short && sentence(short, 'Em atividades de 2 a 5 km')].filter(Boolean).join('. ')}. São os melhores resultados encontrados nos dados importados, em cada faixa de distância.`,
+      // Com as duas faixas, os números (ritmo, distância e data) já estão nas linhas do card; o texto curto só diz o que são.
+      cardText: long && short ? 'Melhor ritmo médio de uma só atividade em cada faixa de distância, nos dados importados. Não é recorde pessoal.' : undefined,
+      metric: 'Menor ritmo médio informado por faixa de distância (2 a 5 km e 5 km ou mais), sem esteira', used: pool.length, excluded: 0, cols: [COL.pace, COL.distance],
+      limits: [
+        'Não é um recorde pessoal: o arquivo é um resumo e não tem parciais por quilômetro.',
+        'Cada faixa é comparada à parte, porque o ritmo médio de uma atividade curta costuma ser mais rápido que o de uma longa.',
+        'Partes do mesmo treino gravadas em linhas separadas (aquecimento, parte principal) valem individualmente.',
+      ],
+      subjectActivityIds: found.map((a) => a.id),
+      chart: long && short ? { kind: 'duo', rows: [rowOf(long, '5 km ou mais'), rowOf(short, 'de 2 a 5 km')] } : undefined,
+    }))
   },
 }
 

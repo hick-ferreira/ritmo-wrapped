@@ -34,7 +34,7 @@ export type Kpi = {
 }
 
 export type TypeRow = { type: NormalizedActivityType; label: string; count: number; distanceMeters?: number }
-export type BestResult = { activityId: string; date: string; distanceMeters: number; pace: string; definition: string }
+export type BestResult = { activityId: string; date: string; distanceMeters: number; pace: string; definition: string; /** Faixa de distância deste resultado, para mostrar mais de um. */ range: string }
 
 export type MyYear = {
   year: number
@@ -48,6 +48,8 @@ export type MyYear = {
   highlightMonth?: number
   types: TypeRow[]
   best?: BestResult
+  /** Melhor ritmo entre atividades de 2 a 5 km (faixa à parte, para não misturar curtas com longas). */
+  bestShort?: BestResult
   limitations: string[]
 }
 
@@ -141,9 +143,16 @@ export function buildMyYear(i: DashboardInput): MyYear {
   ]
 
   let best: BestResult | undefined
+  let bestShort: BestResult | undefined
   if (onFoot) {
+    const s = fastestAveragePace(inYear, 2000, 5000)
+    if (s) bestShort = {
+      activityId: s.id, date: s.startDate, distanceMeters: s.distanceMeters!, pace: formatPace(s.averagePaceSecondsPerKm!), range: 'de 2 a 5 km',
+      definition: 'Menor ritmo médio de uma atividade de 2 a 5 km (faixa à parte, porque o ritmo médio de atividades curtas costuma ser mais rápido). Melhor resultado encontrado nos dados importados; não é recorde pessoal. Partes do mesmo treino gravadas em linhas separadas valem individualmente.',
+    }
     const f = fastestAveragePace(inYear, 5000)
     if (f) best = {
+      range: '5 km ou mais',
       activityId: f.id, date: f.startDate, distanceMeters: f.distanceMeters!, pace: formatPace(f.averagePaceSecondsPerKm!),
       definition: 'Menor ritmo médio de uma atividade de pelo menos 5 km, entre as atividades do filtro: o melhor resultado encontrado nos dados importados. Não é recorde pessoal nem recorde de 5 ou 10 km, porque o CSV de resumo não traz parciais.',
     }
@@ -156,7 +165,7 @@ export function buildMyYear(i: DashboardInput): MyYear {
     cov.kind === 'no-data' ? '' : cov.kind === 'range-spans-year' ? '' : cov.text,
   ].filter(Boolean)
 
-  return { ...base, empty: false, period, kpis, months, highlightMonth: top?.month, types, best, limitations }
+  return { ...base, empty: false, period, kpis, months, highlightMonth: top?.month, types, best, bestShort, limitations }
 }
 
 // ---------------------------------------------------------------- Evolução

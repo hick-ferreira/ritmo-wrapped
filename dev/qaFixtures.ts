@@ -46,6 +46,8 @@ export function qaDatasets(): QaDataset[] {
       3: (d) => ({ km: 10, timer: d < '2025-07-03' ? 3300 : 3150, pace: d < '2025-07-03' ? 330 : 315, up: 100, hour: '06:00:00' }),
       6: { km: 14, timer: 4900, pace: pace(350), up: 140, hour: '07:30:00' },
     }, (d) => d >= '2025-05-10' && d <= '2025-06-20'),
+    // Corridas de 2 a 5 km (às sextas, só em fevereiro): alimentam a faixa curta do "ritmo mais rápido".
+    ...schedule('2025-02-01', '2025-02-28', { 4: { km: 3.4, timer: 901, pace: 265, hour: '12:30:00' } }),
     ...schedule('2025-01-01', '2025-12-31', { 3: { km: 8, timer: 2800, pace: 350, hour: '18:30:00' } }, (d) => d >= '2025-05-10' && d <= '2025-06-20'),
   ]
   const ultra = schedule('2025-01-01', '2025-12-31', { 0: { km: 20.37, timer: 6000, pace: 295, up: 300 }, 1: { km: 20.37, timer: 6000, pace: 295, up: 300 }, 2: { km: 20.37, timer: 6000, pace: 295, up: 300 }, 3: { km: 20.37, timer: 6000, pace: 295, up: 300 }, 4: { km: 20.37, timer: 6000, pace: 295, up: 300 }, 5: { km: 20.37, timer: 6000, pace: 295, up: 300 }, 6: { km: 20.37, timer: 6000, pace: 295, up: 300 } })
