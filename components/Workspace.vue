@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import type { Activity } from '~/domain/activities/types'
 import DataControls from '~/components/storage/DataControls.vue'
 import { useImport } from '~/composables/useImport'
 import { useStorage } from '~/composables/useStorage'
@@ -8,6 +9,9 @@ import { formatDateBR } from '~/utils/dates'
 
 const imp = useImport()
 const storage = useStorage()
+/** Quem já importou sem optar por guardar vê o convite no topo, sem precisar rolar até o fim da página. */
+const showRememberInvite = computed(() => imp.state.source === 'file' && !storage.state.saved && storage.state.supported)
+async function rememberNow() { await storage.remember(imp.state.activities as Activity[]) }
 
 type Tab = 'retrospectiva' | 'painel'
 const TABS: { id: Tab; label: string }[] = [{ id: 'retrospectiva', label: 'Retrospectiva' }, { id: 'painel', label: 'Painel (Meu ano e Evolução)' }]
@@ -23,6 +27,12 @@ function onKey(e: KeyboardEvent) {
 
 <template>
   <div>
+    <section v-if="showRememberInvite" class="card invite" aria-labelledby="titulo-convite">
+      <h2 id="titulo-convite">Não precisar subir o arquivo de novo</h2>
+      <p>Guarde seus dados <strong>neste navegador</strong> e, nas próximas visitas, eles abrem sozinhos. Só data e hora, modalidade, distância, tempos, ritmo e subida ficam guardados, nada sai do aparelho, e dá para apagar quando quiser.</p>
+      <button class="btn primary" type="button" :disabled="storage.state.busy" @click="rememberNow">Lembrar neste navegador</button>
+      <p v-if="storage.state.error" class="msg blocking" role="alert">{{ storage.state.error }}</p>
+    </section>
     <p v-if="imp.state.source === 'saved' && storage.state.saved" class="msg info" role="status">
       Abrimos os dados que você guardou neste navegador: {{ formatInteger(storage.state.saved.count) }} atividades
       <template v-if="storage.state.saved.firstDate">({{ formatDateBR(storage.state.saved.firstDate) }} a {{ formatDateBR(storage.state.saved.lastDate!) }})</template>.

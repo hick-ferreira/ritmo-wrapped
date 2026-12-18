@@ -225,6 +225,30 @@ test('sem optar por lembrar, nada é guardado e a próxima visita pede o arquivo
   await expect(page.locator('input[type=file]')).toHaveCount(1)
 })
 
+test('celular (390 px): a opção de lembrar fica visível sem rolar, na revisão e depois de importar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await page.locator('input[type=file]').setInputFiles(file())
+  const caixa = page.getByLabel(/Lembrar neste navegador, para não precisar subir/)
+  await expect(caixa).toBeVisible()
+  const topo = await caixa.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
+  expect(topo).toBeLessThan(844) // na primeira tela, sem rolagem
+  // Quem importa sem marcar vê o convite no topo da retrospectiva.
+  await page.getByRole('button', { name: 'Confirmar importação' }).click()
+  await page.locator('.frame svg').waitFor()
+  const convite = page.getByRole('button', { name: 'Lembrar neste navegador' })
+  await expect(convite).toBeVisible()
+  const y = await convite.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
+  expect(y).toBeLessThan(844)
+  expect(await idbNames(page)).not.toContain('ritmo-wrapped') // só grava quando a pessoa toca
+  await convite.click()
+  await expect(page.getByText(/Guardado neste navegador:/)).toContainText('157 atividades')
+  await expect(page.getByRole('heading', { name: 'Não precisar subir o arquivo de novo' })).toHaveCount(0)
+  await page.reload()
+  await page.locator('.frame svg').waitFor()
+  await expect(page.locator('input[type=file]')).toHaveCount(0)
+})
+
 test('o programa só usa o mínimo de rede: nenhuma requisição externa em todo o fluxo', async ({ page }) => {
   const seen: string[] = []
   page.on('request', (r) => { const u = r.url(); if (!u.startsWith('http://127.0.0.1') && !/^(data|blob):/.test(u)) seen.push(u) })

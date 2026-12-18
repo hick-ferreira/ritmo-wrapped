@@ -53,6 +53,18 @@
         Nada foi salvo ainda: só depois de confirmar os dados ficam disponíveis nesta sessão.
       </p>
 
+      <fieldset v-if="!storage.state.saved && storage.state.supported" class="card">
+        <legend><strong>Da próxima vez</strong></legend>
+        <label class="remember"><input v-model="remember" type="checkbox"> <span><strong>Lembrar neste navegador</strong>, para não precisar subir o arquivo de novo</span></label>
+        <p class="hint">
+          Opcional. Guardamos neste aparelho (nada é enviado) só data e hora, modalidade, distância, tempos, ritmo médio e subida de cada atividade. Não guardamos título, frequência cardíaca, cadência, calorias nem o arquivo CSV.
+          Ao reabrir o site, seus dados abrem sozinhos; você só importa um arquivo quando tiver um novo. Dá para apagar tudo quando quiser.
+        </p>
+      </fieldset>
+      <p v-else-if="storage.state.ready && !storage.state.supported" class="msg info" role="status">
+        Este navegador não permite guardar dados neste aparelho (por exemplo, no modo privado). Os dados ficam só nesta aba, e ao fechá-la será preciso importar o arquivo de novo.
+      </p>
+
       <div class="card" aria-labelledby="h-resumo">
         <h2 id="h-resumo">Resumo da leitura</h2>
         <div class="grid">
@@ -200,15 +212,6 @@
         <label><input v-model="mode" type="radio" value="merge"> Somar ao que está salvo, sem repetir
           <span v-if="merged" class="hint"> (resultado: {{ formatInteger(merged.merged.length) }} atividades, {{ formatInteger(merged.added) }} novas)</span></label><br>
         <label><input v-model="mode" type="radio" value="replace"> Usar só este arquivo e substituir o que está salvo</label>
-      </fieldset>
-
-      <fieldset v-if="!storage.state.saved && storage.state.supported" class="card">
-        <legend><strong>Da próxima vez</strong></legend>
-        <label class="remember"><input v-model="remember" type="checkbox"> <span><strong>Lembrar neste navegador</strong>, para não precisar subir o arquivo de novo</span></label>
-        <p class="hint">
-          Opcional. Guardamos neste aparelho (nada é enviado) só data e hora, modalidade, distância, tempos, ritmo médio e subida de cada atividade. Não guardamos título, frequência cardíaca, cadência, calorias nem o arquivo CSV.
-          Ao reabrir o site, seus dados abrem sozinhos; você só importa um arquivo quando tiver um novo. Dá para apagar tudo quando quiser.
-        </p>
       </fieldset>
 
       <div class="actions">
