@@ -11,7 +11,7 @@ O produto deve combinar:
 - a transparência de uma ferramenta de análise de dados;
 - uma experiência simples, rápida e local-first.
 
-Leia `docs/PRODUCT_SPEC.md`, `docs/DATA_CONTRACT.md`, `docs/VISUAL_SYSTEM.md` e `docs/IMPLEMENTATION_PLAN.md` antes de implementar.
+Leia `docs/PRODUCT_SPEC.md`, `docs/DATA_CONTRACT.md`, `docs/VISUAL_SYSTEM.md`, `docs/USABILIDADE.md` e `docs/IMPLEMENTATION_PLAN.md` antes de implementar.
 
 ## Regras inegociáveis
 1. Dados reais primeiro. Nunca inventar atividade, estatística, recorde, tendência ou resultado.
@@ -37,6 +37,7 @@ Leia `docs/PRODUCT_SPEC.md`, `docs/DATA_CONTRACT.md`, `docs/VISUAL_SYSTEM.md` e 
 21. Equivalências e curiosidades usam apenas constantes verificáveis e são rotuladas como ilustrativas. Nada de mapas, trajetos ou locais: o CSV não tem GPS.
 22. Sem emojis, sem gradientes e sem efeitos decorativos no lugar de direção de arte. Tipografia, tokens e paletas vêm de `docs/VISUAL_SYSTEM.md`; fontes são locais.
 23. A prévia e o PNG exportado usam a mesma fonte de verdade (o mesmo SVG). Verificar PNGs por inspeção visual real, não só por dimensão.
+24. Usabilidade primeiro no celular (`docs/USABILIDADE.md`): a cena é a primeira coisa na tela, a ação de compartilhar fica sempre acessível sem rolar (barra fixa), personalização fica recolhida, alvos de toque têm pelo menos 44×44 px e toda mudança de layout é medida em 360×640 e 390×664 contra os orçamentos B1 a B10. Não declarar a interface pronta sem essa medição.
 
 ## Processo de trabalho
 - Primeiro, inspecione o repositório, `package.json`, estrutura, comandos, dependências e estado Git.
@@ -90,9 +91,10 @@ Verificar compatibilidade de versões antes de instalar dependências.
 - Exporta PNG com resolução correta e sem cortes.
 - Permite baixar cards individualmente; ZIP em lote pode ser fase posterior.
 - Tem estados vazios, erros compreensíveis e acessibilidade básica.
+- No celular, do card ao compartilhamento sem rolar a página e em até 2 toques (orçamentos de `docs/USABILIDADE.md`).
 - Permite apagar os dados locais.
 - Não envia os dados para terceiros.
 - Testes principais executados e documentação atualizada.
 
 ## Tarefa atual
-O status por fase e as decisões pendentes estão em `docs/IMPLEMENTATION_PLAN.md`. Antes de agir: ler o status, confirmar o estado do repositório, apresentar um plano curto da próxima fase e só então implementar. As Fases 0 a 10 estão concluídas (ver o resultado da Fase 10 e suas ressalvas no plano). Próximos passos dependem de decisões do usuário: correções pendentes de precisão visual, atualização de dependências (`npm audit`) e testes em Safari e Firefox.
+O status por fase e as decisões pendentes estão em `docs/IMPLEMENTATION_PLAN.md`. Antes de agir: ler o status, confirmar o estado do repositório, apresentar um plano curto da próxima fase e só então implementar. As Fases 0 a 10 estão concluídas (ver o resultado da Fase 10 e suas ressalvas no plano). A **Fase 11 (usabilidade no celular)**: incremento 1 concluído e medido (`docs/USABILIDADE.md` §5.1); decisões UX1 a UX3 tomadas; incrementos 2 a 5 pendentes. Próximos passos dependem de decisões do usuário: correções pendentes de precisão visual, atualização de dependências (`npm audit`) e testes em Safari e Firefox.

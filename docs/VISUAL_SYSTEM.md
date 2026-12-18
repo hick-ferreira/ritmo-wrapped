@@ -96,6 +96,8 @@ Adaptar a quantidade e a ordem de cards aos dados disponíveis. Não obrigar o u
 - respeito à preferência de movimento reduzido;
 - textos alternativos ou rótulos acessíveis para previews.
 
+Interface no celular: o layout da aplicação (fora das cenas) segue `docs/USABILIDADE.md`: cabeçalho e abas de uma linha, barra de ações fixa na zona do polegar com `env(safe-area-inset-bottom)`, alturas em `dvh`, alvos de toque de pelo menos 44 × 44 px. Os tokens e a tipografia da interface continuam os mesmos do restante do sistema.
+
 ## 9. Verificação visual
 Antes de concluir:
 - gerar cards com valores extremos;

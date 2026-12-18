@@ -16,6 +16,7 @@ Prioridade do produto: **narrativa inteligente + design excepcional + exportaç�
 | 8 | Transparência: “Meu ano” e “Evolução” | Concluída (números conferidos com Python independente) — P1 |
 | 9 | Persistência e privacidade | Concluída (verificada em navegador real) — P1 |
 | 10 | Qualidade final | Concluída, com ressalvas listadas na seção da Fase 10 |
+| 11 | **Usabilidade no celular** | Incremento 1 concluído e medido (`docs/USABILIDADE.md` §5.1); UX1 a UX3 decididas (recomendações aprovadas); incrementos 2 a 5 pendentes — P0 |
 
 Regra de escopo mantida: nada de FIT/GPX, login, backend, publicação automática ou IA antes de CSV → cálculos → descobertas → cenas → exportação estarem estáveis. Mapas dependem de GPS e ficam fora (ver `PRODUCT_SPEC.md` §4).
 
@@ -121,10 +122,26 @@ Dependência: Fase 3 e componentes da Fase 5.
 ## Melhorias nos cards de compartilhamento (pós-Fase 10)
 **Incremento 1 (clareza) — concluído e verificado:** rodapé curto com o recorte (“Corrida”), mês parcial marcado e fora da média, legendas nas grades, valores nas barras, comparação anual com o mesmo período e o ano anterior inteiro (barra de referência com queda para o formato quadrado), diferença coerente com os números exibidos, sinal de menos tipográfico, artigo de uma letra sem ficar sozinho no fim da linha. Verificado: 279 testes (3 fusos), 1.020 variações de cena sem problema geométrico no navegador, testes de ponta a ponta 15/15, e PNGs reais do CSV do usuário abertos nos três formatos. Decisão do usuário: **os cards contam só corrida**; o rótulo agora diz isso.
 **Incremento 2 (números criativos) — concluído e verificado:** linha de complemento nos cards de distância (`≈ 44,8 maratonas`), tempo (`7 dias e 4 h seguidos de relógio`), subida (`≈ 42% da altura do Everest`) e comparação anual (`314 corridas de 6,0 km em média contra 393 de 5,0 km`), cada uma com selo (ILUSTRATIVO, CONVERSÃO ou OBSERVADO) e a constante declarada nas limitações. A mesma curiosidade não se repete na sequência. O encerramento virou placar de 4 números (km, atividades, dias com atividade, maior atividade) mais uma curiosidade ainda não usada. Verificado: 298 testes (3 fusos), 1.020 variações de cena sem problema geométrico, testes de ponta a ponta 15/15 e PNGs reais do CSV do usuário abertos nos 3 formatos. O quadrado dispensa o complemento (e a barra do ano todo) na comparação anual por falta de espaço.
+**Testes em Safari (WebKit) e Firefox:** o fluxo de ponta a ponta (18 testes: importação, retrospectiva, exportação PNG/ZIP, privacidade e armazenamento, celular em 390 px, CSP) passou nos dois motores, além do Chromium. Com o CSV real, 8 cards (Stories e quadrado) foram exportados nos três motores com as dimensões exatas; comparados ao Chromium, o Firefox difere em menos de 0,2% dos pixels e o WebKit em cerca de 0,7% a 1,7%, e a inspeção visual de perto mostra só suavização de borda do texto, sem letras deslocadas. Continuam sem teste: Safari de iPhone/iPad reais (o WebKit do Playwright é o motor, não o aparelho), modo privado, leitor de tela. Para rodar: `E2E_BROWSER=webkit` ou `firefox` com `npx playwright test` (após `npx playwright install webkit firefox`).
 **Melhor ritmo em duas faixas (pedido do usuário):** o card "Seu ritmo mais rápido" mostra o melhor ritmo de 5 km ou mais (4:23/km em 8,11 km) e o de 2 a 5 km (3:57/km em 2,02 km), no mesmo card; o painel também. O conjunto de QA não tinha corridas curtas, então o card nunca era medido; passou a ter, e a medição achou um estouro no formato quadrado, corrigido com texto curto no card. O rodapé de ritmo e subida agora diz "sem esteira".
 **Contagem por corrida (decisão do usuário):** as corridas do mesmo dia local contam como uma (no CSV real: 314 linhas = 162 corridas; 101 dias tinham 2 ou 3 partes). Só a contagem agrupa; distância, tempo e ritmo somam todas as linhas. O placar mostra a maior distância numa só gravação (22,01 km) e, quando o melhor dia foi feito em partes, o maior dia somado (28,56 km). Verificado: 310 testes (3 fusos), 1.020 variações de cena sem problema geométrico, testes de ponta a ponta 15/15, painel e PNGs reais conferidos contra recontagem em Python (162 corridas, 11,7 km por corrida, 180 corridas em 2025 no mesmo período).
 
+## Fase 11 — Usabilidade no celular (P0, pedido do usuário)
+Diagnóstico medido em 390 × 664 px: a cena começa a 1,5 tela do topo e o botão de baixar a 6,0 telas; a página tem 7,6 telas; 57 controles abaixo de 44 px; a revisão da importação tem o botão a 3,7 telas. Detalhes, princípios U1 a U8 e orçamentos B1 a B10 em `docs/USABILIDADE.md`.
+
+Incrementos, em ordem de ganho, cada um com teste de medição antes e depois:
+1. **[concluído] Cena primeiro e barra fixa de ações.** Cabeçalho e abas de uma linha, cena com a largura útil (`dvh`, área segura), barra inferior fixa com Compartilhar, Baixar e Personalizar; convite de guardar dados compacto e dispensável. Meta: B1, B2, B3, B4.
+2. **Painel "Personalizar".** Aparência, textos, cenas, filtros e sequência/ZIP saem da página e vão para um painel que sobe de baixo (diálogo acessível). Meta: B5.
+3. **Importação em fluxo curto.** Resumo essencial em até 1,5 tela, "Confirmar" fixo embaixo, detalhes recolhidos. Meta: B7.
+4. **Toque como entrada principal.** Deslizar para trocar de cena, progresso segmentado, alvos de 44 px, dica de teclado só com mouse e teclado. Meta: B6.
+5. **Verificação.** Testes de ponta a ponta com as medidas B1 a B10 em 360 × 640, 390 × 664 e 768 × 1024, nos três motores; conferência visual; teste em iPhone e Android reais.
+
+Não faz parte desta fase: mudar cálculos, descobertas, cenas ou a exportação. Regras de privacidade e de não simular publicação continuam valendo.
+
 ## Decisões pendentes (recomendação entre parênteses)
+- **UX1 — Personalização:** painel que sobe de baixo. *Decidido pelo usuário (recomendação aprovada).* O incremento 1 usa uma seção recolhida como passo intermediário; o painel que sobe de baixo é o incremento 2.
+- **UX2 — Ação principal fixa:** "Compartilhar" em destaque com "Baixar" ao lado. *Decidido.* Onde o navegador não compartilha arquivos, "Baixar PNG" é o destaque.
+- **UX3 — Modo de histórias como padrão no celular:** manter como opção, não como padrão. *Decidido.*
 - **D1 — Fontes locais:** adicionar `@fontsource/barlow-condensed` e `@fontsource-variable/inter` (OFL, sem rede em execução). *Recomendado.* Alternativa: fontes do sistema, com resultado visual e de exportação menos previsível.
 - **D2 — Verificação visual e e2e:** adicionar Playwright como dependência de desenvolvimento (baixa um navegador). *Recomendado*: é a única forma confiável de verificar PNGs e a interface com navegador de verdade, e hoje essa verificação não foi feita.
 - **D3 — ZIP:** escritor próprio sem dependência. *Decidido.*

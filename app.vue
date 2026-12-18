@@ -3,7 +3,7 @@
     <a class="skip" href="#conteudo">Ir para o conteúdo</a>
     <header class="top">
       <span class="brand">Ritmo <b>Wrapped</b></span>
-      <span class="privacy-pill">Seus dados ficam neste navegador</span>
+      <span class="privacy-pill"><span class="pill-long">Seus dados ficam neste navegador</span><span class="pill-short">Dados só neste navegador</span></span>
     </header>
     <main id="conteudo" tabindex="-1">
       <component :is="DevGallery" v-if="showGallery && DevGallery" />
@@ -26,6 +26,6 @@ onMounted(() => { if (!showGallery) storage.init() }) // a galeria de QA nunca l
 useHead({
   htmlAttrs: { lang: 'pt-BR' },
   title: 'Ritmo Wrapped — a retrospectiva do seu ano',
-  meta: [{ name: 'description', content: 'Importe o CSV do Garmin Connect e veja seu ano de atividades. Tudo é processado no seu navegador.' }],
+  meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' }, { name: 'description', content: 'Importe o CSV do Garmin Connect e veja seu ano de atividades. Tudo é processado no seu navegador.' }],
 })
 </script>

@@ -101,7 +101,7 @@ npm run build        # build de produção
 
 ## Testes e publicação
 - `npm test`: testes unitários (Vitest, dados sintéticos).
-- `npm run test:e2e`: gera o site estático e roda os testes de ponta a ponta (Playwright, dados sintéticos). Pare o `npm run dev` antes, porque os dois usam a pasta `.nuxt`. Para testar uma pasta já gerada: `E2E_ROOT=<pasta> npx playwright test`.
+- `npm run test:e2e`: gera o site estático e roda os testes de ponta a ponta (Playwright, dados sintéticos). Pare o `npm run dev` antes, porque os dois usam a pasta `.nuxt`. Para testar uma pasta já gerada: `E2E_ROOT=<pasta> npx playwright test`. Para outro motor, use `E2E_BROWSER=webkit` (Safari) ou `E2E_BROWSER=firefox` (instale antes com `npx playwright install webkit firefox`); o padrão é Chromium.
 - Publicação: `npm run generate` e publicar `.output/public` em qualquer hospedagem estática. Não rode o servidor de desenvolvimento em produção. A versão publicada inclui uma Política de Segurança de Conteúdo que impede qualquer requisição para outra origem.
 - `npm audit` aponta vulnerabilidades em ferramentas de build e de teste (não no código que roda no navegador); veja `docs/IMPLEMENTATION_PLAN.md`, Fase 10.
 

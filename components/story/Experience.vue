@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import type { Activity } from '~/domain/activities/types'
 import { useImport } from '~/composables/useImport'
 import { downloadBytes, sceneToPng } from '~/services/export/png'
@@ -116,7 +116,8 @@ const empty = computed(() => !!result.value && result.value.sequence.length === 
 const total = computed(() => story.visible.length)
 
 // Moldura da prévia: proporção do formato e altura limitada à janela.
-const frameStyle = computed(() => ({ aspectRatio: `${fmt.value.width} / ${fmt.value.height}`, width: `min(100%, calc(72vh * ${fmt.value.width / fmt.value.height}))` }))
+// A altura máxima vem de `--scene-h` (CSS): 72% da janela no computador; no celular, a janela inteira menos o cabeçalho e a barra de ações.
+const frameStyle = computed(() => ({ aspectRatio: `${fmt.value.width} / ${fmt.value.height}`, width: `min(100%, calc(var(--scene-h) * ${fmt.value.width / fmt.value.height}))` }))
 
 const stage = ref<HTMLElement | null>(null)
 const isFull = ref(false)
@@ -137,7 +138,39 @@ async function toggleFull() {
 }
 onMounted(() => document.addEventListener('fullscreenchange', () => { isFull.value = !!document.fullscreenElement }))
 
+// Deslizar para os lados troca de cena (celular). Um deslize não conta também como toque na borda.
+let touch0: { x: number; y: number } | null = null
+let swiped = false
+function onTouchStart(e: TouchEvent) { const t = e.touches[0]; touch0 = t ? { x: t.clientX, y: t.clientY } : null; swiped = false }
+function onTouchEnd(e: TouchEvent) {
+  const t = e.changedTouches[0]
+  if (!touch0 || !t) return
+  const dx = t.clientX - touch0.x, dy = t.clientY - touch0.y
+  touch0 = null
+  if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+    swiped = true; setTimeout(() => { swiped = false }, 500)
+    if (dx < 0) story.next(); else story.prev()
+  }
+}
+
+// Personalização no celular: recolhida por padrão; a barra de ações abre e fecha (Fase 11, incremento 1).
+const toolsOpen = ref(false)
+async function toggleTools() {
+  toolsOpen.value = !toolsOpen.value
+  await nextTick()
+  if (toolsOpen.value) {
+    const el = document.getElementById('ferramentas-titulo') as HTMLElement | null
+    el?.focus({ preventScroll: true })
+    document.getElementById('ferramentas')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  } else {
+    window.scrollTo({ top: 0 })
+    document.getElementById('barra-personalizar')?.focus()
+  }
+}
+const closeTools = () => { if (toolsOpen.value) toggleTools() }
+
 function onFrameClick(e: MouseEvent) {
+  if (swiped) { swiped = false; return }
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
   if (e.clientX - r.left < r.width * 0.3) story.prev()
   else story.next()
@@ -155,7 +188,7 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
     <div class="head">
       <div>
         <h1 id="titulo-retro" class="h-retro">Sua retrospectiva</h1>
-        <p class="lead" v-if="imp.state.coverage?.firstDate">
+        <p class="lead only-wide" v-if="imp.state.coverage?.firstDate">
           {{ formatInteger(imp.state.activities.length) }} atividades importadas, de
           {{ formatDateBR(imp.state.coverage.firstDate) }} a {{ formatDateBR(imp.state.coverage.lastDate) }}.
           Veja abaixo, em “Seus dados e privacidade”, onde ficam e como apagar.
@@ -163,7 +196,7 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
       </div>
     </div>
 
-    <div class="filters card" role="group" aria-label="Período e escopo">
+    <div v-if="!result || empty" class="filters card" role="group" aria-label="Período e escopo">
       <label>Ano
         <select :value="story.year" @change="onYear">
           <option v-for="y in story.years" :key="y" :value="y">{{ y }}</option>
@@ -174,7 +207,7 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
     </div>
 
     <template v-if="result">
-      <p v-for="n in result.notes" :key="n" class="msg info" role="note">{{ n }}</p>
+      <p v-for="n in result.notes" :key="n" class="msg info retro-note" role="note">{{ n }}</p>
 
       <div v-if="empty" class="card" role="status">
         <h2>Sem dados suficientes para {{ story.year }}</h2>
@@ -186,7 +219,7 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
           <div ref="stage" class="stage" :class="{ full: isFull }">
             <div
               class="frame" :style="frameStyle" tabindex="0" role="group" aria-roledescription="retrospectiva"
-              :aria-label="`Cena ${story.index + 1} de ${total}`" @keydown="onKey" @click="onFrameClick"
+              :aria-label="`Cena ${story.index + 1} de ${total}`" @keydown="onKey" @click="onFrameClick" @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd"
             >
               <p v-if="!fontsReady && !fontsFailed" class="loading" role="status">Carregando fontes locais…</p>
               <p v-else-if="fontsFailed" class="loading" role="alert">Não foi possível carregar as fontes locais.</p>
@@ -198,22 +231,37 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
           <p v-if="scene?.overflow" class="msg warning" role="alert">O texto desta cena não cabe com o tamanho mínimo legível. Encurte o título ou a explicação.</p>
 
           <nav class="controls" aria-label="Navegação da retrospectiva">
-            <button class="btn" type="button" :disabled="story.index === 0" @click="story.prev()">Anterior</button>
+            <button class="btn only-wide" type="button" :disabled="story.index === 0" @click="story.prev()">Anterior</button>
             <span class="count" role="status" aria-live="polite">Cena {{ story.index + 1 }} de {{ total }}</span>
-            <button class="btn primary" type="button" :disabled="story.index >= total - 1" @click="story.next()">Próxima</button>
-            <button class="btn" type="button" @click="toggleFull">{{ isFull ? 'Sair da tela cheia' : 'Tela cheia' }}</button>
+            <button class="btn primary only-wide" type="button" :disabled="story.index >= total - 1" @click="story.next()">Próxima</button>
+            <button class="btn only-wide" type="button" @click="toggleFull">{{ isFull ? 'Sair da tela cheia' : 'Tela cheia' }}</button>
           </nav>
           <ol class="dots" aria-label="Cenas">
             <li v-for="(d, i) in story.visible" :key="d.id">
               <button type="button" :aria-current="i === story.index ? 'step' : undefined" :aria-label="`Ir para a cena ${i + 1}: ${d.title}`" :class="{ on: i === story.index }" @click="story.go(i)" />
             </li>
           </ol>
-          <p class="hint">Use as setas do teclado, toque na borda esquerda para voltar ou no restante da cena para avançar.</p>
+          <p class="hint only-wide">Use as setas do teclado, toque na borda esquerda para voltar ou no restante da cena para avançar.</p>
         </div>
 
-        <aside class="side">
+        <aside id="ferramentas" class="side" :class="{ open: toolsOpen }" aria-labelledby="ferramentas-titulo" @keydown.esc="closeTools">
+          <div class="tools-head">
+            <h2 id="ferramentas-titulo" tabindex="-1">Personalizar</h2>
+            <button class="btn" type="button" @click="closeTools">Fechar</button>
+          </div>
+          <p class="hint tools-hint">Deslize para os lados ou toque nas bordas da cena para trocar de cena. {{ imp.state.coverage?.firstDate ? `${formatInteger(imp.state.activities.length)} atividades importadas, de ${formatDateBR(imp.state.coverage.firstDate)} a ${formatDateBR(imp.state.coverage.lastDate)}.` : '' }}</p>
+          <div class="filters card" role="group" aria-label="Período e escopo">
+      <label>Ano
+        <select :value="story.year" @change="onYear">
+          <option v-for="y in story.years" :key="y" :value="y">{{ y }}</option>
+        </select>
+      </label>
+      <label class="check"><input v-model="story.includeIndoor" type="checkbox"> Incluir corridas em esteira</label>
+      <p class="hint">Escopo: corrida (inclui corrida de trilha). Outras modalidades não entram nos totais.</p>
+    </div>
           <div class="card">
             <h2>Aparência</h2>
+            <button class="btn tools-full" type="button" @click="toggleFull">{{ isFull ? 'Sair da tela cheia' : 'Ver em tela cheia' }}</button>
             <label>Formato
               <select v-model="story.format"><option v-for="f in FORMATS" :key="f.id" :value="f.id">{{ f.label }}</option></select>
             </label>
@@ -263,14 +311,14 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
             <h2>Exportar</h2>
             <p class="hint">Os arquivos são gerados neste navegador e baixados direto; nada é enviado. Eles têm {{ fmt.width }}×{{ fmt.height }} px, exatamente o que você vê na prévia.</p>
             <div class="actions">
-              <button v-if="canShare" class="btn primary" type="button" :disabled="busy || !scene" @click="shareCurrent">Compartilhar (WhatsApp, Instagram…)</button>
-              <button class="btn" :class="{ primary: !canShare }" type="button" :disabled="busy || !scene" @click="downloadCurrent">Baixar esta cena (PNG)</button>
+              <button v-if="canShare" class="btn primary only-wide" type="button" :disabled="busy || !scene" @click="shareCurrent">Compartilhar (WhatsApp, Instagram…)</button>
+              <button class="btn only-wide" :class="{ primary: !canShare }" type="button" :disabled="busy || !scene" @click="downloadCurrent">Baixar esta cena (PNG)</button>
               <button class="btn" type="button" :disabled="busy || !fontsReady" @click="prepare">{{ busy && progress ? `Preparando ${progress} de ${total}…` : 'Preparar sequência completa' }}</button>
             </div>
             <p v-if="canShare" class="hint">“Compartilhar” abre a lista de aplicativos do seu aparelho. Para o Stories do Instagram, prefira o formato Stories 1080×1920 e escolha o Instagram na lista.</p>
             <p v-else class="hint">Este navegador não abre o compartilhamento direto. Baixe o PNG e envie pelo WhatsApp ou, no Instagram, escolha a imagem da galeria para o Stories (formato 1080×1920).</p>
-            <p v-if="exportError" class="msg blocking" role="alert">{{ exportError }}</p>
-            <p v-else-if="exportInfo" class="hint" role="status">{{ exportInfo }}</p>
+            <p v-if="exportError" class="msg blocking only-wide" role="alert">{{ exportError }}</p>
+            <p v-else-if="exportInfo" class="hint only-wide" role="status">{{ exportInfo }}</p>
             <template v-if="prepared.length">
               <div class="actions"><button class="btn primary" type="button" @click="downloadZip">Baixar tudo em ZIP ({{ prepared.length }} imagens)</button></div>
               <ol class="scenes">
@@ -295,6 +343,17 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
             <ul class="why"><li v-for="x in result.discarded" :key="x.id + x.reason"><code>{{ x.id }}</code>: {{ x.reason }}</li></ul>
           </details>
         </aside>
+
+        <!-- Celular: ação principal sempre à mão, na zona do polegar (docs/USABILIDADE.md, U2) -->
+        <div class="actionbar" role="region" aria-label="Ações da cena">
+          <p v-if="exportError" class="toast err" role="alert">{{ exportError }}</p>
+          <p v-else-if="exportInfo" class="toast" role="status">{{ exportInfo }}</p>
+          <div class="bar-row">
+            <button v-if="canShare" class="btn primary" type="button" :disabled="busy || !scene" @click="shareCurrent">Compartilhar</button>
+            <button class="btn" :class="{ primary: !canShare }" type="button" :disabled="busy || !scene" @click="downloadCurrent">{{ busy ? 'Gerando…' : 'Baixar PNG' }}</button>
+            <button id="barra-personalizar" class="btn" type="button" aria-controls="ferramentas" :aria-expanded="toolsOpen" @click="toggleTools">Personalizar</button>
+          </div>
+        </div>
       </div>
     </template>
   </section>
@@ -309,10 +368,10 @@ label.check { display: flex; align-items: center; gap: 8px; }
 select, input[type='text'], textarea { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); width: 100%; }
 .hint { color: var(--muted); font-size: .85rem; }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
-@media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
 .stage { display: flex; justify-content: center; }
 .stage.full { background: #000; align-items: center; height: 100vh; }
-.frame { position: relative; background: #000; outline: 1px solid var(--line); cursor: pointer; max-height: 72vh; overflow: hidden; }
+.retro { --scene-h: 72vh; }
+.frame { position: relative; background: #000; outline: 1px solid var(--line); cursor: pointer; max-height: var(--scene-h); overflow: hidden; touch-action: pan-y; }
 .stage.full .frame { max-height: 100vh; width: auto !important; height: 100vh; }
 .frame:focus-visible { outline: 3px solid var(--accent); }
 .svg { width: 100%; height: 100%; }
@@ -320,9 +379,17 @@ select, input[type='text'], textarea { font: inherit; padding: 8px 10px; border-
 .loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); margin: 0; }
 .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; margin-top: 14px; }
 .count { min-width: 9ch; text-align: center; font-variant-numeric: tabular-nums; }
-.dots { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; padding: 0; margin: 12px 0; }
-.dots button { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--muted); background: transparent; cursor: pointer; padding: 0; }
-.dots button.on { background: var(--accent); border-color: var(--accent); }
+.dots { list-style: none; display: flex; gap: 4px; padding: 0; margin: 6px 0 4px; }
+.dots li { flex: 1 1 0; min-width: 0; max-width: 64px; }
+/* Progresso em segmentos, como em histórias: a barra tem 4 px, mas a área de toque tem 44 px. */
+.dots button { display: block; position: relative; width: 100%; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.dots button::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: #5b6a5f; }
+.dots button.on::before { background: var(--accent); }
+.dots button:focus-visible { outline-offset: -2px; }
+label.check { min-height: 44px; }
+label.check input { width: 22px; height: 22px; }
+.tools-head, .tools-hint, .tools-full, .actionbar { display: none; }
+.stage.full .frame { touch-action: none; }
 .scenes { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 8px; }
 .scenes li { display: grid; gap: 4px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 .scenes li.cur .name { color: var(--accent); }
@@ -337,4 +404,34 @@ summary { cursor: pointer; font-weight: 700; }
 .scene-enter-from { opacity: 0; transform: translateY(6px); }
 .scene-leave-to { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .scene-enter-active, .scene-leave-active { transition: none; } .scene-enter-from { transform: none; } }
+/* Celular e tablet estreito: vem por último para vencer as regras base (docs/USABILIDADE.md). */
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; gap: 0; order: 2; }
+  .retro-note { order: 3; }
+  .retro { display: flex; flex-direction: column; --scene-h: max(300px, calc(100vh - 232px - env(safe-area-inset-bottom, 0px))); padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  @supports (height: 100dvh) { .retro { --scene-h: max(300px, calc(100dvh - 232px - env(safe-area-inset-bottom, 0px))); } }
+  .head { display: block; }
+  .h-retro { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); margin: -1px; white-space: nowrap; }
+  .viewer-col { display: flex; flex-direction: column; }
+  .dots { order: -1; justify-content: center; }
+  .stage { order: 0; }
+  /* O contador "Cena 1 de N" continua para leitores de tela, só sai da vista. */
+  .controls { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); margin: -1px; }
+  .side { display: none; }
+  .side.open { display: block; margin-top: 12px; }
+  .tools-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .tools-head h2 { margin: 0; }
+  .tools-hint, .tools-full { display: block; }
+  /* Alvos de toque de 44 px também dentro do painel */
+  .mini { min-height: 44px; padding: 8px 16px; }
+  .name { min-height: 44px; display: block; width: 100%; padding: 10px 0; }
+  .name.dim { min-height: 0; padding: 0; }
+  summary { min-height: 44px; display: flex; align-items: center; }
+  .tools-full { margin-bottom: 12px; }
+  .actionbar { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--panel); border-top: 1px solid var(--line); padding: 8px 14px calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .bar-row { display: flex; gap: 8px; }
+  .bar-row .btn { flex: 1 1 0; min-width: 0; padding: 10px 8px; white-space: nowrap; }
+  .toast { margin: 0 0 8px; font-size: .85rem; color: var(--muted); }
+  .toast.err { color: var(--danger); }
+}
 </style>

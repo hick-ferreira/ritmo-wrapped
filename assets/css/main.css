@@ -17,7 +17,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
 .shell { max-width: 980px; margin: 0 auto; padding: 0 20px 64px; }
-.skip { position: absolute; left: -999px; top: 8px; background: var(--accent); color: var(--accent-ink); padding: 8px 12px; border-radius: 8px; z-index: 10; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--accent); color: var(--accent-ink); padding: 12px 14px; min-height: 44px; border-radius: 8px; z-index: 10; }
 .skip:focus { left: 8px; }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 20px 0; flex-wrap: wrap; }
 .brand { font-weight: 800; letter-spacing: -0.02em; font-size: 1.25rem; }
@@ -31,7 +31,7 @@ p { margin: 0 0 12px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; margin: 16px 0; }
 .drop { border: 2px dashed var(--line); border-radius: var(--radius); padding: 36px 20px; text-align: center; background: var(--panel); transition: border-color .15s; }
 .drop.over { border-color: var(--accent); }
-.btn { font: inherit; font-weight: 700; border-radius: 999px; padding: 10px 20px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; }
+.btn { font: inherit; font-weight: 700; border-radius: 999px; padding: 10px 20px; min-height: 44px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -57,4 +57,17 @@ select { font: inherit; background: var(--panel-2); color: var(--text); border: 
 details { margin: 8px 0; }
 summary { cursor: pointer; font-weight: 600; }
 ul.plain { margin: 8px 0; padding-left: 20px; }
+.pill-short { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+/* Celular e tablet estreito (docs/USABILIDADE.md): cabeçalho de uma linha, margens menores, alvos de toque de 44 px. */
+@media (max-width: 900px) {
+  .shell { padding: 0 14px 24px; }
+  .top { padding: 8px 0; flex-wrap: nowrap; }
+  .brand { font-size: 1.1rem; white-space: nowrap; }
+  .pill-long { display: none; }
+  .pill-short { display: inline; }
+  .only-wide { display: none !important; }
+}
+/* O WebKit (Safari) ignora min-height na lista de seleção nativa, mas respeita height. */
+@media (pointer: coarse), (max-width: 900px) { select { height: 44px; } input[type='text'], textarea { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

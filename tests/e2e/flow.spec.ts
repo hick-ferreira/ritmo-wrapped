@@ -233,20 +233,102 @@ test('celular (390 px): a opção de lembrar fica visível sem rolar, na revisã
   await expect(caixa).toBeVisible()
   const topo = await caixa.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
   expect(topo).toBeLessThan(844) // na primeira tela, sem rolagem
-  // Quem importa sem marcar vê o convite no topo da retrospectiva.
+  // Quem importa sem marcar vê o convite logo abaixo da cena (no celular a cena vem primeiro).
   await page.getByRole('button', { name: 'Confirmar importação' }).click()
   await page.locator('.frame svg').waitFor()
   const convite = page.getByRole('button', { name: 'Lembrar neste navegador' })
   await expect(convite).toBeVisible()
   const y = await convite.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
-  expect(y).toBeLessThan(844)
+  expect(y, 'o convite fica logo abaixo da cena, a menos de uma tela de rolagem').toBeLessThan(844 * 2)
   expect(await idbNames(page)).not.toContain('ritmo-wrapped') // só grava quando a pessoa toca
   await convite.click()
   await expect(page.getByText(/Guardado neste navegador:/)).toContainText('157 atividades')
-  await expect(page.getByRole('heading', { name: 'Não precisar subir o arquivo de novo' })).toHaveCount(0)
+  await expect(page.getByLabel('Guardar os dados neste navegador')).toHaveCount(0)
   await page.reload()
   await page.locator('.frame svg').waitFor()
   await expect(page.locator('input[type=file]')).toHaveCount(0)
+})
+
+// ---------- Usabilidade no celular (docs/USABILIDADE.md, orçamentos B1 a B10) ----------
+for (const vp of [{ w: 390, h: 664 }, { w: 360, h: 640 }]) {
+  test(`celular ${vp.w}x${vp.h}: cena inteira na primeira tela, compartilhar sem rolar e personalização recolhida`, async ({ page }, info) => {
+    await page.setViewportSize({ width: vp.w, height: vp.h })
+    await importAndConfirm(page)
+    await page.waitForTimeout(400)
+    const m = await page.evaluate(() => {
+      const r = (s: string) => { const x = document.querySelector(s)!.getBoundingClientRect(); return { top: x.top, bottom: x.bottom, w: x.width } }
+      return { scrollY: window.scrollY, frame: r('.frame'), bar: r('.actionbar'), pagina: document.documentElement.scrollHeight, vh: window.innerHeight, vw: window.innerWidth }
+    })
+    expect(m.scrollY, 'ao abrir a retrospectiva a página volta ao topo').toBe(0)
+    expect(m.frame.top).toBeGreaterThanOrEqual(0)
+    expect(m.frame.bottom, 'B1: a cena inteira cabe acima da barra de ações').toBeLessThanOrEqual(m.bar.top)
+    expect(m.bar.bottom, 'B2: a barra de ações está dentro da primeira tela').toBeLessThanOrEqual(m.vh + 1)
+    expect(m.frame.bottom - m.frame.top, 'a cena é o maior elemento: pelo menos 60% da altura da tela').toBeGreaterThanOrEqual(m.vh * 0.6)
+    expect(m.pagina, 'B5: poucas telas de altura com a personalização recolhida').toBeLessThanOrEqual(m.vh * 3)
+    expect(await overflow(page), 'B8: sem rolagem horizontal').toBeLessThanOrEqual(0)
+    // Personalização recolhida: nada de formulário entre a cena e a ação.
+    await expect(page.getByRole('heading', { name: 'Personalizar' })).toBeHidden()
+    await expect(page.getByRole('heading', { name: 'Exportar' })).toBeHidden()
+    // B4: um toque na barra gera o arquivo, sem rolar.
+    const [d] = await Promise.all([page.waitForEvent('download', { timeout: 90_000 }), page.getByRole('button', { name: 'Baixar PNG' }).click()])
+    const out = info.outputPath(d.suggestedFilename()); await d.saveAs(out)
+    expect(pngSize(out)).toEqual({ sig: [137, 80, 78, 71], w: 1080, h: 1920 })
+    expect(await page.evaluate(() => window.scrollY), 'baixar não rola a página').toBe(0)
+    // Personalizar abre as ferramentas e leva o foco até elas; Esc fecha e devolve o foco ao botão.
+    const abrir = page.getByRole('button', { name: 'Personalizar' })
+    await expect(abrir).toHaveAttribute('aria-expanded', 'false')
+    await abrir.click()
+    await expect(abrir).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByRole('heading', { name: 'Personalizar' })).toBeFocused()
+    await expect(page.getByRole('group', { name: 'Período e escopo' }).getByLabel('Ano')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Aparência' })).toBeVisible()
+    const pequenos = await page.evaluate(() => [...document.querySelectorAll('button, a, select, summary, textarea, input[type=text]')].filter((e) => { const x = e.getBoundingClientRect(); return x.width && x.height && !e.closest('.dots') && x.height < 44 }).map((e) => `${(e.textContent || e.tagName).trim().slice(0, 30)} ${Math.round(e.getBoundingClientRect().height)}px`))
+    expect(pequenos, 'B6: nenhum botão, lista ou resumo com menos de 44 px de altura no celular').toEqual([])
+    await page.keyboard.press('Escape')
+    await expect(abrir).toHaveAttribute('aria-expanded', 'false')
+    await expect(abrir).toBeFocused()
+    await expect(page.getByRole('heading', { name: 'Aparência' })).toBeHidden()
+  })
+}
+
+test('celular: o contador de cenas continua para leitores de tela e a navegação por segmentos funciona', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 })
+  await importAndConfirm(page)
+  await expect(page.getByRole('status').filter({ hasText: /^Cena 1 de \d+$/ })).toHaveCount(1)
+  const segmentos = page.locator('.dots button')
+  const n = await segmentos.count()
+  expect(n).toBeGreaterThan(2)
+  for (const alvo of await segmentos.all()) { const b = (await alvo.boundingBox())!; expect(b.height, 'altura do alvo de toque').toBeGreaterThanOrEqual(44); expect(b.width, 'largura mínima do alvo (WCAG 2.5.8)').toBeGreaterThanOrEqual(24) }
+  await segmentos.nth(2).click()
+  await expect(page.getByRole('status').filter({ hasText: /^Cena 3 de \d+$/ })).toHaveCount(1)
+  await expect(segmentos.nth(2)).toHaveAttribute('aria-current', 'step')
+})
+
+test('celular (Chromium): deslizar para os lados troca de cena e não conta como toque na borda', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Eventos de toque sintéticos só existem no Chromium')
+  await page.setViewportSize({ width: 390, height: 664 })
+  await importAndConfirm(page)
+  const swipe = (x0: number, x1: number) => page.locator('.frame').evaluate((el, [a, b]) => {
+    const r = el.getBoundingClientRect(); const y = r.top + r.height / 2
+    const mk = (x: number) => new Touch({ identifier: 1, target: el, clientX: x, clientY: y })
+    el.dispatchEvent(new TouchEvent('touchstart', { touches: [mk(a!)], changedTouches: [mk(a!)], bubbles: true }))
+    el.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [mk(b!)], bubbles: true }))
+    el.dispatchEvent(new MouseEvent('click', { clientX: b!, clientY: y, bubbles: true })) // o navegador também dispara o clique
+  }, [x0, x1])
+  const box = (await page.locator('.frame').boundingBox())!
+  await swipe(box.x + box.width * 0.8, box.x + box.width * 0.2) // para a esquerda: próxima
+  await expect(page.getByRole('status').filter({ hasText: /^Cena 2 de \d+$/ })).toHaveCount(1) // avançou 1, não 2
+  await swipe(box.x + box.width * 0.2, box.x + box.width * 0.8) // para a direita: anterior
+  await expect(page.getByRole('status').filter({ hasText: /^Cena 1 de \d+$/ })).toHaveCount(1)
+})
+
+test('computador: a barra fixa não aparece e as ações ficam no painel Exportar', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await importAndConfirm(page)
+  await expect(page.locator('.actionbar')).toBeHidden()
+  await expect(page.getByRole('heading', { name: 'Exportar' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Baixar esta cena (PNG)' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Anterior' })).toBeVisible()
 })
 
 test('o programa só usa o mínimo de rede: nenhuma requisição externa em todo o fluxo', async ({ page }) => {

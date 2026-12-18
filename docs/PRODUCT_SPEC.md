@@ -200,6 +200,7 @@ Mapas, trajetos, locais e percursos recorrentes (sem GPS no CSV), clima, parciai
 - Animações sutis, funcionais e desligadas com `prefers-reduced-motion`.
 - Funciona em telas pequenas; estados vazios e de poucos dados são desenhados, não improvisados.
 - O usuário chega do arquivo ao PNG compartilhável em poucos passos, sem editar a imagem em outro aplicativo.
+- **No celular, a cena vem primeiro e compartilhar não exige rolar a página** (barra de ações fixa; personalização recolhida; alvos de toque de pelo menos 44 px). Diagnóstico medido, princípios e orçamentos mensuráveis em `docs/USABILIDADE.md`.
 
 ## 15. Compartilhamento
 - PNG por cena, na dimensão final (Stories 1080×1920, feed 1080×1350, quadrado 1080×1080).
