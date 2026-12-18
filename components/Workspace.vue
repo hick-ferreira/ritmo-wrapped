@@ -30,7 +30,7 @@ function onKey(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="ws">
+  <div class="ws" :class="{ 'bar-pad': tab === 'retrospectiva' }">
     <section v-if="showRememberInvite && !inviteDismissed" class="invite below-narrow" aria-label="Guardar os dados neste navegador">
       <p>Não precisar subir o arquivo de novo? Guarde só o essencial (datas, distâncias, tempos, ritmo e subida) <strong>neste aparelho</strong>. Nada sai dele, e dá para apagar quando quiser.</p>
       <div class="invite-actions">
@@ -63,6 +63,8 @@ function onKey(e: KeyboardEvent) {
 /* No celular a cena vem primeiro: avisos e convites descem para depois da retrospectiva. */
 @media (max-width: 900px) {
   .ws { display: flex; flex-direction: column; }
+  /* Espaço para a barra de ações fixa não cobrir o fim da página. */
+  .ws.bar-pad { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
   .below-narrow { order: 5; }
   .last-narrow { order: 6; }
   .ws-tabs { margin-bottom: 4px; padding-bottom: 6px; border-bottom: 0; }

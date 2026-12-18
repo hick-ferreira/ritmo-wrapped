@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Activity } from '~/domain/activities/types'
 import { useImport } from '~/composables/useImport'
 import { downloadBytes, sceneToPng } from '~/services/export/png'
@@ -153,21 +153,55 @@ function onTouchEnd(e: TouchEvent) {
   }
 }
 
-// Personalização no celular: recolhida por padrão; a barra de ações abre e fecha (Fase 11, incremento 1).
+// Personalização no celular: um painel que sobe de baixo (docs/USABILIDADE.md, UX1). Fechado por padrão.
+// É um diálogo de verdade: foco preso dentro dele, Esc e toque fora fecham, a página de trás fica inerte e parada.
 const toolsOpen = ref(false)
+const isNarrow = ref(false)
+const sheetOpen = computed(() => toolsOpen.value && isNarrow.value)
+let narrowQuery: MediaQueryList | undefined
+function syncNarrow() {
+  isNarrow.value = !!narrowQuery?.matches
+  if (!isNarrow.value && toolsOpen.value) toolsOpen.value = false // ao alargar a janela, as ferramentas voltam à coluna lateral
+}
+onMounted(() => { narrowQuery = matchMedia('(max-width: 900px)'); syncNarrow(); narrowQuery.addEventListener('change', syncNarrow) })
+onBeforeUnmount(() => { narrowQuery?.removeEventListener('change', syncNarrow); document.body.style.overflow = '' })
+watch(sheetOpen, (open) => { document.body.style.overflow = open ? 'hidden' : '' })
 async function toggleTools() {
   toolsOpen.value = !toolsOpen.value
   await nextTick()
   if (toolsOpen.value) {
-    const el = document.getElementById('ferramentas-titulo') as HTMLElement | null
-    el?.focus({ preventScroll: true })
-    document.getElementById('ferramentas')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    const sheet = document.getElementById('ferramentas')
+    if (sheet) sheet.scrollTop = 0
+    ;(document.getElementById('ferramentas-titulo') as HTMLElement | null)?.focus({ preventScroll: true })
   } else {
-    window.scrollTo({ top: 0 })
     document.getElementById('barra-personalizar')?.focus()
   }
 }
 const closeTools = () => { if (toolsOpen.value) toggleTools() }
+
+// Aviso da barra: confirmações somem sozinhas (não ficam cobrindo a cena); erros ficam até a próxima ação.
+const toastShown = ref(false)
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+watch([exportInfo, exportError], () => {
+  clearTimeout(toastTimer)
+  toastShown.value = !!(exportInfo.value || exportError.value)
+  if (toastShown.value && !exportError.value) toastTimer = setTimeout(() => { toastShown.value = false }, 5000)
+})
+// O aviso fala da cena que acabou de ser gerada: ao trocar de cena, some.
+watch(() => story.index, () => { toastShown.value = false })
+onBeforeUnmount(() => clearTimeout(toastTimer))
+/** Tab e Shift+Tab circulam dentro do painel enquanto ele está aberto. */
+function trapTab(e: KeyboardEvent) {
+  if (!sheetOpen.value) return
+  const sheet = document.getElementById('ferramentas')
+  if (!sheet) return
+  const items = [...sheet.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]')].filter((el) => el.getClientRects().length > 0)
+  if (!items.length) return
+  const first = items[0]!, last = items[items.length - 1]!
+  const active = document.activeElement
+  if (e.shiftKey && (active === first || active === document.getElementById('ferramentas-titulo') || !sheet.contains(active))) { e.preventDefault(); last.focus() }
+  else if (!e.shiftKey && (active === last || !sheet.contains(active))) { e.preventDefault(); first.focus() }
+}
 
 function onFrameClick(e: MouseEvent) {
   if (swiped) { swiped = false; return }
@@ -215,7 +249,7 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
       </div>
 
       <div v-else class="layout">
-        <div class="viewer-col">
+        <div class="viewer-col" :inert="sheetOpen || undefined">
           <div ref="stage" class="stage" :class="{ full: isFull }">
             <div
               class="frame" :style="frameStyle" tabindex="0" role="group" aria-roledescription="retrospectiva"
@@ -241,10 +275,16 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
               <button type="button" :aria-current="i === story.index ? 'step' : undefined" :aria-label="`Ir para a cena ${i + 1}: ${d.title}`" :class="{ on: i === story.index }" @click="story.go(i)" />
             </li>
           </ol>
-          <p class="hint only-wide">Use as setas do teclado, toque na borda esquerda para voltar ou no restante da cena para avançar.</p>
+          <p class="hint only-wide hint-kbd">Use as setas do teclado, toque na borda esquerda para voltar ou no restante da cena para avançar.</p>
+          <p class="hint only-wide hint-touch">Deslize para os lados ou toque na borda esquerda para voltar e no restante da cena para avançar.</p>
         </div>
 
-        <aside id="ferramentas" class="side" :class="{ open: toolsOpen }" aria-labelledby="ferramentas-titulo" @keydown.esc="closeTools">
+        <div v-if="sheetOpen" class="scrim" aria-hidden="true" @click="closeTools" />
+        <aside
+          id="ferramentas" class="side" :class="{ open: toolsOpen }" aria-labelledby="ferramentas-titulo"
+          :role="sheetOpen ? 'dialog' : undefined" :aria-modal="sheetOpen ? 'true' : undefined"
+          @keydown.esc="closeTools" @keydown.tab="trapTab"
+        >
           <div class="tools-head">
             <h2 id="ferramentas-titulo" tabindex="-1">Personalizar</h2>
             <button class="btn" type="button" @click="closeTools">Fechar</button>
@@ -317,8 +357,8 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
             </div>
             <p v-if="canShare" class="hint">“Compartilhar” abre a lista de aplicativos do seu aparelho. Para o Stories do Instagram, prefira o formato Stories 1080×1920 e escolha o Instagram na lista.</p>
             <p v-else class="hint">Este navegador não abre o compartilhamento direto. Baixe o PNG e envie pelo WhatsApp ou, no Instagram, escolha a imagem da galeria para o Stories (formato 1080×1920).</p>
-            <p v-if="exportError" class="msg blocking only-wide" role="alert">{{ exportError }}</p>
-            <p v-else-if="exportInfo" class="hint only-wide" role="status">{{ exportInfo }}</p>
+            <p v-if="exportError" class="msg blocking" role="alert">{{ exportError }}</p>
+            <p v-else-if="exportInfo" class="hint" role="status">{{ exportInfo }}</p>
             <template v-if="prepared.length">
               <div class="actions"><button class="btn primary" type="button" @click="downloadZip">Baixar tudo em ZIP ({{ prepared.length }} imagens)</button></div>
               <ol class="scenes">
@@ -345,9 +385,10 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
         </aside>
 
         <!-- Celular: ação principal sempre à mão, na zona do polegar (docs/USABILIDADE.md, U2) -->
-        <div class="actionbar" role="region" aria-label="Ações da cena">
-          <p v-if="exportError" class="toast err" role="alert">{{ exportError }}</p>
-          <p v-else-if="exportInfo" class="toast" role="status">{{ exportInfo }}</p>
+        <div class="actionbar" role="region" aria-label="Ações da cena" :inert="sheetOpen || undefined">
+          <!-- Com o painel aberto, as mensagens aparecem dentro dele (a barra fica atrás); sem duplicar o alerta. -->
+          <p v-if="exportError && toastShown && !toolsOpen" class="toast err" role="alert">{{ exportError }}</p>
+          <p v-else-if="exportInfo && toastShown && !toolsOpen" class="toast" role="status">{{ exportInfo }}</p>
           <div class="bar-row">
             <button v-if="canShare" class="btn primary" type="button" :disabled="busy || !scene" @click="shareCurrent">Compartilhar</button>
             <button class="btn" :class="{ primary: !canShare }" type="button" :disabled="busy || !scene" @click="downloadCurrent">{{ busy ? 'Gerando…' : 'Baixar PNG' }}</button>
@@ -371,7 +412,9 @@ select, input[type='text'], textarea { font: inherit; padding: 8px 10px; border-
 .stage { display: flex; justify-content: center; }
 .stage.full { background: #000; align-items: center; height: 100vh; }
 .retro { --scene-h: 72vh; }
-.frame { position: relative; background: #000; outline: 1px solid var(--line); cursor: pointer; max-height: var(--scene-h); overflow: hidden; touch-action: pan-y; }
+.frame { position: relative; background: #000; outline: 1px solid var(--line); cursor: pointer; max-height: var(--scene-h); overflow: hidden; touch-action: pan-y; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.hint-touch { display: none; }
+@media (pointer: coarse) { .hint-kbd { display: none !important; } .hint-touch { display: block !important; } }
 .stage.full .frame { max-height: 100vh; width: auto !important; height: 100vh; }
 .frame:focus-visible { outline: 3px solid var(--accent); }
 .svg { width: 100%; height: 100%; }
@@ -382,13 +425,13 @@ select, input[type='text'], textarea { font: inherit; padding: 8px 10px; border-
 .dots { list-style: none; display: flex; gap: 4px; padding: 0; margin: 6px 0 4px; }
 .dots li { flex: 1 1 0; min-width: 0; max-width: 64px; }
 /* Progresso em segmentos, como em histórias: a barra tem 4 px, mas a área de toque tem 44 px. */
-.dots button { display: block; position: relative; width: 100%; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.dots button { display: block; position: relative; width: 100%; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .dots button::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: #5b6a5f; }
 .dots button.on::before { background: var(--accent); }
 .dots button:focus-visible { outline-offset: -2px; }
 label.check { min-height: 44px; }
 label.check input { width: 22px; height: 22px; }
-.tools-head, .tools-hint, .tools-full, .actionbar { display: none; }
+.tools-head, .tools-hint, .tools-full, .actionbar, .scrim { display: none; }
 .stage.full .frame { touch-action: none; }
 .scenes { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 8px; }
 .scenes li { display: grid; gap: 4px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
@@ -408,7 +451,7 @@ summary { cursor: pointer; font-weight: 700; }
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; gap: 0; order: 2; }
   .retro-note { order: 3; }
-  .retro { display: flex; flex-direction: column; --scene-h: max(300px, calc(100vh - 232px - env(safe-area-inset-bottom, 0px))); padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  .retro { display: flex; flex-direction: column; --scene-h: max(300px, calc(100vh - 232px - env(safe-area-inset-bottom, 0px))); }
   @supports (height: 100dvh) { .retro { --scene-h: max(300px, calc(100dvh - 232px - env(safe-area-inset-bottom, 0px))); } }
   .head { display: block; }
   .h-retro { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); margin: -1px; white-space: nowrap; }
@@ -418,19 +461,32 @@ summary { cursor: pointer; font-weight: 700; }
   /* O contador "Cena 1 de N" continua para leitores de tela, só sai da vista. */
   .controls { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); margin: -1px; }
   .side { display: none; }
-  .side.open { display: block; margin-top: 12px; }
-  .tools-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  /* Painel que sobe de baixo: o fundo escurecido só existe para mostrar que a página de trás está parada. */
+  .scrim { display: block; position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, .65); }
+  .side.open {
+    display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; margin: 0;
+    max-height: 88vh; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    background: var(--bg); border-top: 1px solid var(--line); border-radius: 18px 18px 0 0;
+    padding: 0 14px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+  @supports (height: 100dvh) { .side.open { max-height: 88dvh; } }
+  .tools-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 12px 0 10px; }
   .tools-head h2 { margin: 0; }
+  .tools-head h2:focus { outline: none; }
+  .tools-head h2:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
   .tools-hint, .tools-full { display: block; }
   /* Alvos de toque de 44 px também dentro do painel */
   .mini { min-height: 44px; padding: 8px 16px; }
   .name { min-height: 44px; display: block; width: 100%; padding: 10px 0; }
   .name.dim { min-height: 0; padding: 0; }
-  summary { min-height: 44px; display: flex; align-items: center; }
+  summary { display: list-item; min-height: 44px; padding: 10px 0; }
   .tools-full { margin-bottom: 12px; }
   .actionbar { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--panel); border-top: 1px solid var(--line); padding: 8px 14px calc(8px + env(safe-area-inset-bottom, 0px)); }
   .bar-row { display: flex; gap: 8px; }
-  .bar-row .btn { flex: 1 1 0; min-width: 0; padding: 10px 8px; white-space: nowrap; }
+  /* Três botões cabem em 360 px; em telas ainda mais estreitas o texto quebra em duas linhas em vez de ser cortado. */
+  .bar-row { gap: 6px; }
+  .bar-row .btn { flex: 1 1 auto; min-width: 0; padding: 8px 6px; font-size: .9rem; line-height: 1.15; text-wrap: balance; }
+  @media (max-width: 340px) { .bar-row .btn { font-size: .78rem; padding: 8px 4px; } }
   .toast { margin: 0 0 8px; font-size: .85rem; color: var(--muted); }
   .toast.err { color: var(--danger); }
 }

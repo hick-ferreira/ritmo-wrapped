@@ -89,6 +89,73 @@ Correções que a medição forçou: (1) a página continuava rolada até o bot�
 
 Fica para os próximos incrementos: o painel "Personalizar" ainda é uma seção que se abre na página, não um painel que sobe de baixo (incremento 2); a importação continua com o botão Confirmar no fim (incremento 3); o painel de números (Meu ano e Evolução) não foi tocado.
 
+## 5.2 Resultado do incremento 2 (2026-12-18)
+"Personalizar" agora é um painel que sobe de baixo (decisão UX1), no lugar de uma seção que se abria na página.
+
+- **Diálogo de verdade:** `role="dialog"` e `aria-modal` só enquanto está aberto no celular; o foco vai para o título ao abrir e volta ao botão "Personalizar" ao fechar; Tab e Shift+Tab circulam dentro do painel; a tecla Esc, o botão "Fechar" e o toque no fundo escurecido fecham.
+- **Página de trás parada:** a cena e a barra de ações ficam inertes (`inert`) e o corpo da página não rola. Ao alargar a janela, o painel some e as ferramentas voltam à coluna lateral.
+- **Cabeçalho do painel fixo** (título e "Fechar"), conteúdo rolando por dentro, até 88% da altura da tela, com a área segura embaixo.
+- **Mensagens de exportação** (por exemplo "9 imagens prontas") aparecem dentro do painel, porque a barra de ações fica atrás dele; sem alerta duplicado.
+- **Filtros de ano e esteira** ficam no topo do painel. Não criei o "chip" com o ano no topo da tela, que a primeira versão deste documento previa: custaria cerca de 44 px de altura da cena, e o rodapé do card já mostra o período e a modalidade.
+
+Limitação conhecida: o painel cobre cerca de 88% da tela, então **não dá para ver a cena mudando enquanto se troca formato ou paleta**; a prévia atualiza atrás do painel e aparece ao fechar. Alternativas para avaliar depois: painel mais baixo com a cena encolhida por cima, ou abrir só uma ferramenta por vez. Não foi testado com o teclado na tela (B10), que só se verifica em aparelho real.
+
+## 5.3 Resultado do incremento 3 (2026-12-18)
+Importação em fluxo curto. Medido em 390 × 664 e 360 × 640 (navegador emulado), com o CSV sintético.
+
+| Orçamento | Antes | Depois |
+|---|---|---|
+| B7 "Confirmar" visível sem rolar | falha (a 3,7 telas) | **sim**, barra fixa embaixo |
+| B7 resumo essencial em até 1,5 tela | falha | **sim** (termina em 0,9 a 1,1 tela) |
+| Altura da revisão | 3,9 telas (2.578 px) | **2,5 a 2,8 telas** |
+| Controles com menos de 44 px | vários | **0** |
+
+O que mudou: a barra "Confirmar importação" e "Cancelar" fica fixa embaixo no celular (no computador continua no fim da página); o resumo virou 3 colunas compactas; a explicação do que fica guardado ficou atrás de "O que fica guardado?"; "Modalidades identificadas" e "Prévia das primeiras linhas" ficam recolhidas no celular e abertas no computador; a escolha de somar ou substituir dados salvos tem alvo de 44 px; a tela de arquivo diz "Escolha o arquivo CSV" no celular (o "arraste" só aparece no computador); a revisão abre no topo. Um arquivo com erro mantém o botão visível, desativado, com o motivo. Todo `summary` (resumo expansível) do aplicativo passou a ter 44 px de altura no celular, com a setinha preservada.
+
+Falhas que a medição achou: o texto "Confirmar importação" saía cortado do botão (a linha de botões não ocupava a barra inteira) e os resumos expansíveis perderam a setinha ao forçar `display:flex`; as duas foram corrigidas e têm teste.
+
+Fica de fora: o painel "Meu ano" e "Evolução" e os textos longos de avisos da importação ainda não foram revisados para o celular (incremento 4).
+
+## 5.4 Resultado do incremento 4 (2026-12-18)
+Acabamento do toque e revisão do Painel ("Meu ano" e "Evolução") no celular.
+
+- **Zoom do Safari no iPhone:** todos os campos (listas, caixa de texto e área de texto) estavam com 14,4 px, e o Safari amplia a página sozinho ao tocar em campo com menos de 16 px. Agora têm 16 px no celular e em qualquer ponteiro de toque. É uma falha real que a medição de alvos de 44 px não pegava.
+- **Controles sem atraso de toque:** `touch-action: manipulation` em botões, links, listas, resumos e campos (sem espera e sem zoom de toque duplo).
+- **Cena:** sem seleção de texto, sem menu de toque longo e sem o clarão cinza do toque no iOS; pede só rolagem vertical, e o deslizar para os lados é do aplicativo.
+- **Dica por tipo de entrada:** com ponteiro de toque a dica fala em deslizar; com mouse e teclado, em setas do teclado. Vale também para tablets largos (acima de 900 px) com toque.
+- **Painel:** as abas "Meu ano" e "Evolução" passaram de 42 para 44 px; "Ano" e "Modalidade" ficam lado a lado, e a lista de modalidade não passa mais da borda do cartão; as tabelas largas já rolavam dentro do próprio quadro, sem rolar a página.
+
+Falha do meu teste, corrigida: a primeira versão da checagem de "lista dentro do cartão" pegava o cartão de filtros da retrospectiva (escondido) em vez do Painel.
+
+Continua sem medição em aparelho real: o zoom do Safari, o teclado na tela e a barra de endereço só se confirmam num iPhone.
+
+## 5.5 Verificação final da fase (incremento 5, 2026-12-18)
+Medido em 320, 360, 390, 430 e 768 px de largura, em navegador emulado; testes automáticos nos três motores (Chromium, WebKit, Firefox).
+
+| # | Orçamento | Resultado | Como é garantido |
+|---|---|---|---|
+| B1 | Cena inteira na primeira tela | **atende** (360, 390, 430 e 768) | teste e2e |
+| B2 | Compartilhar ou baixar sem rolar | **atende** | teste e2e |
+| B3 | Cena com pelo menos 60% da altura | **atende** (64% a 69% no celular) | teste e2e |
+| B4 | Do card ao arquivo em até 2 toques | **atende** (1 toque) | teste e2e |
+| B5 | Até 3 telas com tudo recolhido | **atende** (2,1 a 2,5 telas; antes 7,6) | teste e2e |
+| B6 | Controles com 44 px de altura | **atende**, com a exceção documentada dos segmentos (44 px de altura, 24 px ou mais de largura) | teste e2e |
+| B7 | Importação: Confirmar visível e resumo curto | **atende** (resumo em 0,9 a 1,1 tela; página de 2,5 a 2,8) | teste e2e |
+| B8 | Sem rolagem horizontal | **atende** | teste e2e |
+| B9 | Barra fixa não cobre o conteúdo | **atende** depois da correção abaixo | teste e2e |
+| B10 | Teclado na tela não esconde o campo | **atende na simulação** (janela encolhida a 340 px); o teclado real do iPhone **não** foi testado | teste e2e, simulado |
+
+Com o CSV real, em 390 × 664: a revisão mostra Confirmar sem rolar, a cena cabe acima da barra, a página tem 2,5 telas e as 9 cenas saem em 1080 × 1920 pela barra, sem erro de console.
+
+Defeitos que só esta verificação final achou (todos com teste):
+1. Com compartilhamento nativo (o caso do celular de verdade), a barra tem três botões e o "Compartilhar" saía cortado em 360 px; os botões agora quebram a linha em vez de cortar, e há ajuste para 320 px.
+2. O aviso "Compartilhamento aberto…" ficava parado cobrindo o pé da cena; agora some em 5 s, ou ao trocar de cena (os erros ficam até a próxima ação).
+3. No fim da rolagem, a barra fixa cobria 21 px do último bloco ("Seus dados e privacidade"); o respiro passou para a página inteira.
+
+**Só um aparelho real confirma** (fica como lista de conferência manual): o zoom do Safari ao tocar em campos; o teclado na tela; a barra de endereço que aparece e some; o gesto de voltar do iPhone; o menu de compartilhamento do sistema com WhatsApp e Instagram; o painel "Personalizar" com a mão; o modo privado. Também continuam sem teste leitor de tela e telas dobráveis.
+
+Pendências conhecidas da fase: o painel "Personalizar" cobre cerca de 88% da tela, então não se vê a cena mudar enquanto se escolhe formato ou paleta (ver §5.2); o Painel ("Meu ano" e "Evolução") continua longo, por ser uma página de leitura.
+
 ## 6. Padrão de layout no celular (proposta)
 
 ```

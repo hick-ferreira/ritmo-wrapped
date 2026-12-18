@@ -250,7 +250,7 @@ test('celular (390 px): a opção de lembrar fica visível sem rolar, na revisã
 })
 
 // ---------- Usabilidade no celular (docs/USABILIDADE.md, orçamentos B1 a B10) ----------
-for (const vp of [{ w: 390, h: 664 }, { w: 360, h: 640 }]) {
+for (const vp of [{ w: 390, h: 664 }, { w: 360, h: 640 }, { w: 768, h: 1024 }]) {
   test(`celular ${vp.w}x${vp.h}: cena inteira na primeira tela, compartilhar sem rolar e personalização recolhida`, async ({ page }, info) => {
     await page.setViewportSize({ width: vp.w, height: vp.h })
     await importAndConfirm(page)
@@ -290,6 +290,205 @@ for (const vp of [{ w: 390, h: 664 }, { w: 360, h: 640 }]) {
     await expect(page.getByRole('heading', { name: 'Aparência' })).toBeHidden()
   })
 }
+
+// ---------- Importação no celular (docs/USABILIDADE.md, incremento 3, orçamento B7) ----------
+for (const vp of [{ w: 390, h: 664 }, { w: 360, h: 640 }, { w: 768, h: 1024 }]) {
+  test(`celular ${vp.w}x${vp.h}: importação com resumo curto e Confirmar sempre à mão`, async ({ page }) => {
+    await page.setViewportSize({ width: vp.w, height: vp.h })
+    await page.goto('/')
+    await page.locator('input[type=file]').setInputFiles(file())
+    await page.getByRole('button', { name: 'Confirmar importação' }).waitFor()
+    await page.waitForTimeout(300)
+    const m = await page.evaluate(() => {
+      const r = (s: string) => { const x = document.querySelector(s)!.getBoundingClientRect(); return { top: x.top + window.scrollY, bottom: x.bottom + window.scrollY } }
+      const btns = [...document.querySelectorAll('.reviewbar .btn')].map((e) => ({ cw: e.clientWidth, sw: e.scrollWidth }))
+      return { y: window.scrollY, vh: window.innerHeight, pagina: document.documentElement.scrollHeight, bar: document.querySelector('.reviewbar')!.getBoundingClientRect(), stats: r('.stats'), btns }
+    })
+    expect(m.y).toBe(0)
+    expect(m.bar.bottom, 'B7: Confirmar está na primeira tela').toBeLessThanOrEqual(m.vh + 1)
+    expect(m.stats.bottom, 'B7: o resumo essencial cabe em até 1,5 tela').toBeLessThanOrEqual(m.vh * 1.5)
+    expect(m.pagina, 'a revisão tem poucas telas').toBeLessThanOrEqual(m.vh * 3.2)
+    for (const b of m.btns) expect(b.sw, 'o texto do botão não é cortado').toBeLessThanOrEqual(b.cw)
+    expect(await overflow(page)).toBeLessThanOrEqual(0)
+    // Tabelas de apoio recolhidas; a barra continua no mesmo lugar depois de rolar até o fim.
+    for (const d of await page.locator('details.fold').all()) await expect(d).not.toHaveAttribute('open', '')
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const depois = await page.locator('.reviewbar').evaluate((el) => el.getBoundingClientRect().bottom)
+    expect(Math.round(depois), 'a barra fica fixa').toBeLessThanOrEqual(m.vh + 1)
+    await page.getByRole('button', { name: 'Confirmar importação' }).click()
+    await page.locator('.frame svg').waitFor({ timeout: 30_000 })
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  })
+}
+
+test('celular: arquivo com erro mantém Confirmar visível, desativado e com o motivo', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 })
+  await page.goto('/')
+  await page.locator('input[type=file]').setInputFiles(file('a,b,c\n1,2,3\n4,5,6\n', 'estranho.csv'))
+  const confirmar = page.getByRole('button', { name: 'Confirmar importação' })
+  await expect(confirmar).toBeDisabled()
+  await expect(confirmar).toBeInViewport()
+  await expect(page.locator('.reviewbar .hint')).toContainText('Resolva os erros')
+})
+
+test('computador: tabelas de apoio abertas e a barra de confirmação fica no fluxo da página', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/')
+  await page.locator('input[type=file]').setInputFiles(file())
+  await page.getByRole('button', { name: 'Confirmar importação' }).waitFor()
+  for (const d of await page.locator('details.fold').all()) await expect(d).toHaveAttribute('open', '')
+  expect(await page.locator('.reviewbar').evaluate((el) => getComputedStyle(el).position)).toBe('static')
+})
+
+// ---------- Toque como entrada principal (docs/USABILIDADE.md, incremento 4) ----------
+test('celular: campos com 16 px (o Safari do iPhone não amplia a página) e Painel com alvos de 44 px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 })
+  await importAndConfirm(page)
+  const campos = () => page.evaluate(() => [...document.querySelectorAll('select, input[type=text], textarea')].filter((e) => e.getClientRects().length).map((e) => ({ id: e.id || e.tagName, fs: parseFloat(getComputedStyle(e).fontSize) })))
+  await page.getByRole('button', { name: 'Personalizar' }).click()
+  const a = await campos()
+  expect(a.length).toBeGreaterThan(3)
+  for (const c of a) expect(c.fs, `campo ${c.id} no painel Personalizar`).toBeGreaterThanOrEqual(16)
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: /Painel/ }).click()
+  const b = await campos()
+  expect(b.length).toBeGreaterThan(1)
+  for (const c of b) expect(c.fs, `campo ${c.id} no Painel`).toBeGreaterThanOrEqual(16)
+  // As abas "Meu ano" e "Evolução" e as listas cabem no cartão e têm 44 px.
+  for (const tab of await page.locator('.subtabs button').all()) expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  const fora = await page.evaluate(() => { const card = document.querySelector('#ws-panel-painel .filters')!.getBoundingClientRect(); return [...document.querySelectorAll('#ws-panel-painel .filters select')].map((e) => e.getBoundingClientRect().right - card.right).filter((d) => d > 0) })
+  expect(fora, 'as listas não passam da borda do cartão').toEqual([])
+  expect(await overflow(page)).toBeLessThanOrEqual(0)
+})
+
+test('celular: a cena não seleciona texto ao tocar e pede só rolagem vertical', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 })
+  await importAndConfirm(page)
+  const st = await page.locator('.frame').evaluate((el) => { const c = getComputedStyle(el); return { sel: c.userSelect, ta: c.touchAction } })
+  expect(st).toEqual({ sel: 'none', ta: 'pan-y' })
+})
+
+test('tablet de toque (Chromium): a dica fala em deslizar, e não em setas do teclado', async ({ browser, baseURL, browserName }) => {
+  test.skip(browserName !== 'chromium', 'A emulação de ponteiro de toque é do Chromium')
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true, locale: 'pt-BR', acceptDownloads: true })
+  const page = await ctx.newPage()
+  await importAndConfirm(page)
+  expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
+  await expect(page.locator('.hint-touch')).toBeVisible()
+  await expect(page.locator('.hint-kbd')).toBeHidden()
+  await ctx.close()
+})
+
+test('computador: a dica fala em setas do teclado', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await importAndConfirm(page)
+  await expect(page.locator('.hint-kbd')).toBeVisible()
+  await expect(page.locator('.hint-touch')).toBeHidden()
+})
+
+// ---------- Verificação final da fase 11 (incremento 5) ----------
+for (const largura of [320, 360, 390]) {
+  test(`celular ${largura}px com compartilhamento nativo: três botões sem corte, arquivo para a folha do sistema e aviso que some`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __shared: unknown }
+      w.__shared = null
+      navigator.canShare = ((d?: ShareData) => !!d?.files?.length) as typeof navigator.canShare
+      navigator.share = (async (d?: ShareData) => { w.__shared = (d?.files ?? []).map((f) => ({ name: f.name, type: f.type, size: f.size })) }) as typeof navigator.share
+    })
+    await page.setViewportSize({ width: largura, height: 640 })
+    await importAndConfirm(page)
+    await page.waitForTimeout(300)
+    await expect(page.getByRole('button', { name: 'Compartilhar' })).toBeVisible()
+    const btns = await page.evaluate(() => [...document.querySelectorAll('.bar-row .btn')].map((e) => ({ t: e.textContent!.trim(), cw: e.clientWidth, sw: e.scrollWidth, h: e.getBoundingClientRect().height })))
+    expect(btns.map((b) => b.t)).toEqual(['Compartilhar', 'Baixar PNG', 'Personalizar'])
+    for (const b of btns) { expect(b.sw, `texto de "${b.t}" cortado`).toBeLessThanOrEqual(b.cw); expect(b.h).toBeGreaterThanOrEqual(44) }
+    expect(await overflow(page)).toBeLessThanOrEqual(0)
+    await page.getByRole('button', { name: 'Compartilhar' }).click()
+    await expect(page.locator('.toast')).toContainText('Compartilhamento aberto')
+    const shared = await page.evaluate(() => (window as unknown as { __shared: { name: string; type: string; size: number }[] }).__shared)
+    expect(shared).toHaveLength(1)
+    expect(shared[0]!.name).toMatch(/^ritmo-wrapped-2025-01-[a-z0-9-]+-story\.png$/)
+    expect(shared[0]!.type).toBe('image/png')
+    expect(shared[0]!.size).toBeGreaterThan(10_000)
+    await expect(page.locator('.toast'), 'o aviso de confirmação some sozinho e não fica cobrindo a cena').toHaveCount(0, { timeout: 9000 })
+    // Trocar de cena também apaga o aviso (ele falaria da cena anterior).
+    await page.getByRole('button', { name: 'Baixar PNG' }).click()
+    await expect(page.locator('.toast')).toHaveCount(1)
+    await page.locator('.dots button').nth(1).click()
+    await expect(page.locator('.toast')).toHaveCount(0)
+  })
+}
+
+test('celular: a barra fixa não cobre o fim da página e o teclado na tela não esconde o campo', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 })
+  await importAndConfirm(page)
+  await page.waitForTimeout(300)
+  // B9: no fim da rolagem, o último bloco da página termina acima da barra.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const g = await page.evaluate(() => ({ barTop: document.querySelector('.actionbar')!.getBoundingClientRect().top, fim: document.querySelector('.last-narrow')!.getBoundingClientRect().bottom, vh: window.innerHeight }))
+  expect(g.fim, 'B9: nada fica escondido atrás da barra').toBeLessThanOrEqual(g.barTop)
+  expect(await page.locator('.actionbar').evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom)), 'respiro embaixo da barra (área segura soma a isso)').toBeGreaterThanOrEqual(8)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  // B10: com o teclado aberto (a janela encolhe), o campo em edição continua alcançável dentro do painel.
+  await page.getByRole('button', { name: 'Personalizar' }).click()
+  const titulo = page.getByLabel('Título')
+  await titulo.focus()
+  await page.setViewportSize({ width: 390, height: 340 }) // teclado ocupando a metade de baixo
+  await titulo.scrollIntoViewIfNeeded()
+  const box = (await titulo.boundingBox())!
+  expect(box.y).toBeGreaterThanOrEqual(0)
+  expect(box.y + box.height, 'B10: o campo cabe na parte visível (1 px de tolerância de subpixel)').toBeLessThanOrEqual(341)
+  const painel = await page.locator('#ferramentas').evaluate((el) => ({ h: el.getBoundingClientRect().height, rola: el.scrollHeight > el.clientHeight }))
+  expect(painel.h).toBeLessThanOrEqual(340 * 0.9)
+  expect(painel.rola, 'o painel rola por dentro').toBe(true)
+  await titulo.fill('Meu ano')
+  await expect(titulo).toHaveValue('Meu ano')
+})
+
+test('celular: Personalizar é um painel que sobe de baixo, com foco preso, fundo parado e fecha tocando fora', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 })
+  await importAndConfirm(page)
+  const abrir = page.getByRole('button', { name: 'Personalizar' })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await abrir.click()
+  const painel = page.getByRole('dialog', { name: 'Personalizar' })
+  await expect(painel).toBeVisible()
+  await expect(painel).toHaveAttribute('aria-modal', 'true')
+  const g = await painel.evaluate((el) => { const r = el.getBoundingClientRect(); return { bottom: r.bottom, top: r.top, vh: window.innerHeight, overflowY: getComputedStyle(el).overflowY } })
+  expect(Math.round(g.bottom), 'o painel encosta no pé da tela').toBe(g.vh)
+  expect(g.top, 'sobra um pedaço da tela acima do painel').toBeGreaterThan(g.vh * 0.08)
+  expect(g.overflowY).toBe('auto')
+  expect(await page.evaluate(() => document.body.style.overflow), 'a página de trás não rola').toBe('hidden')
+  await expect(page.locator('.viewer-col')).toHaveAttribute('inert', '')
+  await expect(page.locator('.actionbar')).toHaveAttribute('inert', '')
+  // Foco preso: depois de muitos Tab, o foco continua dentro do painel.
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press('Tab')
+    expect(await page.evaluate(() => !!document.activeElement?.closest('#ferramentas')), `Tab ${i + 1} saiu do painel`).toBe(true)
+  }
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Shift+Tab')
+  expect(await page.evaluate(() => !!document.activeElement?.closest('#ferramentas'))).toBe(true)
+  // O que se faz dentro do painel funciona: mudar o formato muda a cena e a prévia continua atrás.
+  await page.getByLabel('Formato').selectOption('square')
+  await expect(page.locator('.frame svg')).toHaveAttribute('viewBox', '0 0 1080 1080')
+  // As mensagens da exportação aparecem dentro do painel (a barra fica atrás dele), sem alerta duplicado.
+  await page.getByRole('button', { name: 'Preparar sequência completa' }).click()
+  await expect(painel.getByText(/imagens prontas/)).toBeVisible({ timeout: 60_000 })
+  await expect(painel.getByRole('button', { name: /Baixar tudo em ZIP/ })).toBeVisible()
+  // Tocar fora fecha, devolve o foco e solta a página.
+  await page.mouse.click(195, 20)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(abrir).toBeFocused()
+  expect(await page.evaluate(() => document.body.style.overflow)).toBe('')
+  await expect(page.locator('.viewer-col')).not.toHaveAttribute('inert', /.*/)
+  // Janela larga: sem painel, sem fundo escurecido, ferramentas na coluna.
+  await abrir.click(); await expect(painel).toBeVisible()
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.scrim')).toHaveCount(0)
+  expect(await page.evaluate(() => document.body.style.overflow)).toBe('')
+  await expect(page.getByRole('heading', { name: 'Aparência' })).toBeVisible()
+})
 
 test('celular: o contador de cenas continua para leitores de tela e a navegação por segmentos funciona', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 664 })

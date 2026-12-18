@@ -1,5 +1,5 @@
 <template>
-  <section aria-labelledby="titulo-importar">
+  <section aria-labelledby="titulo-importar" :class="{ review: state.status === 'review' }">
     <!-- 1. Início / arquivo -->
     <template v-if="state.status === 'idle' || state.status === 'error' || state.status === 'reading'">
       <h1 id="titulo-importar">Seu ano em movimento.</h1>
@@ -15,7 +15,7 @@
         @dragleave="dragging = false"
         @drop.prevent="onDrop"
       >
-        <p><strong>Arraste o arquivo CSV até aqui</strong> ou escolha no computador.</p>
+        <p><strong>Escolha o arquivo CSV</strong><span class="only-wide"> ou arraste-o até aqui</span>.</p>
         <label class="btn primary" for="arquivo-csv" style="display: inline-block; cursor: pointer">Escolher arquivo CSV</label>
         <input id="arquivo-csv" ref="fileInput" class="sr-only" type="file" accept=".csv,text/csv" @change="onPick">
         <p class="hint">No Garmin Connect: Atividades → Todas as atividades → Exportar CSV.</p>
@@ -56,10 +56,13 @@
       <fieldset v-if="!storage.state.saved && storage.state.supported" class="card">
         <legend><strong>Da próxima vez</strong></legend>
         <label class="remember"><input v-model="remember" type="checkbox"> <span><strong>Lembrar neste navegador</strong>, para não precisar subir o arquivo de novo</span></label>
-        <p class="hint">
-          Opcional. Guardamos neste aparelho (nada é enviado) só data e hora, modalidade, distância, tempos, ritmo médio e subida de cada atividade. Não guardamos título, frequência cardíaca, cadência, calorias nem o arquivo CSV.
-          Ao reabrir o site, seus dados abrem sozinhos; você só importa um arquivo quando tiver um novo. Dá para apagar tudo quando quiser.
-        </p>
+        <details class="remember-more">
+          <summary>O que fica guardado?</summary>
+          <p class="hint">
+            Opcional. Guardamos neste aparelho (nada é enviado) só data e hora, modalidade, distância, tempos, ritmo médio e subida de cada atividade. Não guardamos título, frequência cardíaca, cadência, calorias nem o arquivo CSV.
+            Ao reabrir o site, seus dados abrem sozinhos; você só importa um arquivo quando tiver um novo. Dá para apagar tudo quando quiser.
+          </p>
+        </details>
       </fieldset>
       <p v-else-if="storage.state.ready && !storage.state.supported" class="msg info" role="status">
         Este navegador não permite guardar dados neste aparelho (por exemplo, no modo privado). Os dados ficam só nesta aba, e ao fechá-la será preciso importar o arquivo de novo.
@@ -67,7 +70,7 @@
 
       <div class="card" aria-labelledby="h-resumo">
         <h2 id="h-resumo">Resumo da leitura</h2>
-        <div class="grid">
+        <div class="grid stats">
           <div class="stat"><div class="v">{{ formatInteger(report.rowsRead) }}</div><div class="l">linhas lidas</div></div>
           <div class="stat"><div class="v">{{ formatInteger(report.activities.length) }}</div><div class="l">atividades válidas</div></div>
           <div class="stat"><div class="v">{{ formatInteger(report.skippedRows.length) }}</div><div class="l">linhas ignoradas</div></div>
@@ -149,8 +152,8 @@
         </details>
       </div>
 
-      <div class="card" aria-labelledby="h-mod">
-        <h2 id="h-mod">Modalidades identificadas</h2>
+      <details class="card fold" :open="wide">
+        <summary>Modalidades identificadas</summary>
         <div class="table-wrap">
           <table>
             <caption class="sr-only">Quantidade de atividades por modalidade</caption>
@@ -161,10 +164,10 @@
           </table>
         </div>
         <p class="hint">Corridas e outras modalidades serão sempre calculadas em separado.</p>
-      </div>
+      </details>
 
-      <div v-if="previewRows.length" class="card" aria-labelledby="h-prev">
-        <h2 id="h-prev">Prévia das primeiras linhas</h2>
+      <details v-if="previewRows.length" class="card fold" :open="wide">
+        <summary>Prévia das primeiras linhas</summary>
         <div class="table-wrap">
           <table>
             <caption class="sr-only">Primeiras linhas do arquivo, colunas reconhecidas</caption>
@@ -174,7 +177,7 @@
             </tbody>
           </table>
         </div>
-      </div>
+      </details>
 
       <details v-if="report.skippedRows.length" class="card">
         <summary>Linhas ignoradas ({{ report.skippedRows.length }})</summary>
@@ -209,16 +212,19 @@
           <template v-if="repeated">{{ formatInteger(repeated) }} das {{ formatInteger(report.activities.length) }} deste arquivo já estão entre elas (mesmos identificadores) e não serão duplicadas.</template>
           <template v-else>Nenhuma das atividades deste arquivo está entre elas.</template>
         </p>
-        <label><input v-model="mode" type="radio" value="merge"> Somar ao que está salvo, sem repetir
-          <span v-if="merged" class="hint"> (resultado: {{ formatInteger(merged.merged.length) }} atividades, {{ formatInteger(merged.added) }} novas)</span></label><br>
-        <label><input v-model="mode" type="radio" value="replace"> Usar só este arquivo e substituir o que está salvo</label>
+        <label class="choice"><input v-model="mode" type="radio" value="merge"> <span>Somar ao que está salvo, sem repetir
+          <span v-if="merged" class="hint"> (resultado: {{ formatInteger(merged.merged.length) }} atividades, {{ formatInteger(merged.added) }} novas)</span></span></label>
+        <label class="choice"><input v-model="mode" type="radio" value="replace"> Usar só este arquivo e substituir o que está salvo</label>
       </fieldset>
 
-      <div class="actions">
-        <button class="btn primary" type="button" :disabled="!canConfirm" @click="onConfirm">Confirmar importação</button>
-        <button class="btn" type="button" @click="cancel">Cancelar</button>
+      <!-- No celular, a confirmação fica fixa embaixo: o resumo é lido de cima para baixo e o botão nunca sai da tela. -->
+      <div class="actions reviewbar">
+        <p v-if="!canConfirm" class="hint" role="status">Resolva os erros para liberar a confirmação.</p>
+        <div class="reviewbar-row">
+          <button class="btn primary" type="button" :disabled="!canConfirm" @click="onConfirm">Confirmar importação</button>
+          <button class="btn" type="button" @click="cancel">Cancelar</button>
+        </div>
       </div>
-      <p v-if="!canConfirm" class="hint" role="status">Resolva os erros acima para liberar a confirmação.</p>
     </template>
 
     <!-- 3. Confirmado -->
@@ -234,7 +240,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DataControls from '~/components/storage/DataControls.vue'
 import { ACTIVITY_TYPE_LABELS } from '~/domain/activities/labels'
 import type { Activity, NormalizedActivityType } from '~/domain/activities/types'
@@ -260,6 +266,14 @@ async function onConfirm() {
   if (storage.state.saved || remember.value) await storage.remember(state.activities as Activity[])
 }
 const report = computed(() => state.report)
+/** Tabelas de apoio abertas no computador e recolhidas no celular. */
+const wide = ref(true)
+let wideQuery: MediaQueryList | undefined
+const syncWide = () => { wide.value = !wideQuery?.matches }
+onMounted(() => { wideQuery = matchMedia('(max-width: 900px)'); syncWide(); wideQuery.addEventListener('change', syncWide) })
+onBeforeUnmount(() => wideQuery?.removeEventListener('change', syncWide))
+// Ao chegar na revisão, começa pelo topo (a tela anterior pode ter ficado rolada).
+watch(() => state.status, (st) => { if (st === 'review') window.scrollTo({ top: 0 }) })
 const dragging = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 
@@ -334,4 +348,27 @@ async function askDelete() {
 <style scoped>
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .drop:focus-within { border-color: var(--accent); }
+.remember-more { margin-top: 4px; }
+.remember-more summary { font-weight: 600; color: var(--muted); }
+.fold > summary { font-size: 1.25rem; font-weight: 800; }
+.choice { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 8px 0; }
+.choice input { margin-top: 4px; }
+.reviewbar-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.reviewbar .hint { flex-basis: 100%; margin: 0 0 8px; }
+/* Celular e tablet estreito (docs/USABILIDADE.md, incremento 3): resumo compacto e Confirmar sempre à mão. */
+@media (max-width: 900px) {
+  .drop { padding: 24px 16px; }
+  .review { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+  .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .stats .stat { padding: 10px 8px; }
+  .stats .stat .v { font-size: 1.35rem; }
+  .stats .stat .l { font-size: .75rem; line-height: 1.25; }
+  .remember { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; }
+  .remember input { width: 22px; height: 22px; margin-top: 2px; flex: none; }
+  .reviewbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 8px 14px calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .reviewbar-row { flex: 1 1 100%; flex-wrap: nowrap; gap: 8px; }
+  .reviewbar-row .btn { min-width: 0; white-space: nowrap; padding: 10px 8px; font-size: .95rem; }
+  .reviewbar-row .btn.primary { flex: 1.7 1 0; }
+  .reviewbar-row .btn:not(.primary) { flex: 1 1 0; }
+}
 </style>

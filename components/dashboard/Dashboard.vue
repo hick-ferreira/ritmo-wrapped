@@ -199,4 +199,11 @@ select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid
 .big small { font-size: 1rem; font-weight: 600; color: var(--muted); margin-left: .3em; }
 .pace { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 summary { cursor: pointer; font-weight: 700; }
+/* Celular (docs/USABILIDADE.md, incremento 4): filtros lado a lado, listas dentro do cartão e abas de 44 px. */
+@media (max-width: 900px) {
+  .filters { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; align-items: end; }
+  .filters select { width: 100%; min-width: 0; }
+  .filters label.check { grid-column: 1 / -1; min-height: 44px; }
+  .subtabs button { min-height: 44px; }
+}
 </style>

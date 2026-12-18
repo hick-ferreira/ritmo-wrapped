@@ -16,7 +16,7 @@ Prioridade do produto: **narrativa inteligente + design excepcional + exportaç�
 | 8 | Transparência: “Meu ano” e “Evolução” | Concluída (números conferidos com Python independente) — P1 |
 | 9 | Persistência e privacidade | Concluída (verificada em navegador real) — P1 |
 | 10 | Qualidade final | Concluída, com ressalvas listadas na seção da Fase 10 |
-| 11 | **Usabilidade no celular** | Incremento 1 concluído e medido (`docs/USABILIDADE.md` §5.1); UX1 a UX3 decididas (recomendações aprovadas); incrementos 2 a 5 pendentes — P0 |
+| 11 | **Usabilidade no celular** | Concluída em navegador emulado, com os 10 orçamentos verificados (`docs/USABILIDADE.md` §5.1 a §5.5). Falta só a conferência em iPhone e Android reais (lista no §5.5) — P0 |
 
 Regra de escopo mantida: nada de FIT/GPX, login, backend, publicação automática ou IA antes de CSV → cálculos → descobertas → cenas → exportação estarem estáveis. Mapas dependem de GPS e ficam fora (ver `PRODUCT_SPEC.md` §4).
 
@@ -131,15 +131,15 @@ Diagnóstico medido em 390 × 664 px: a cena começa a 1,5 tela do topo e o bot�
 
 Incrementos, em ordem de ganho, cada um com teste de medição antes e depois:
 1. **[concluído] Cena primeiro e barra fixa de ações.** Cabeçalho e abas de uma linha, cena com a largura útil (`dvh`, área segura), barra inferior fixa com Compartilhar, Baixar e Personalizar; convite de guardar dados compacto e dispensável. Meta: B1, B2, B3, B4.
-2. **Painel "Personalizar".** Aparência, textos, cenas, filtros e sequência/ZIP saem da página e vão para um painel que sobe de baixo (diálogo acessível). Meta: B5.
-3. **Importação em fluxo curto.** Resumo essencial em até 1,5 tela, "Confirmar" fixo embaixo, detalhes recolhidos. Meta: B7.
-4. **Toque como entrada principal.** Deslizar para trocar de cena, progresso segmentado, alvos de 44 px, dica de teclado só com mouse e teclado. Meta: B6.
-5. **Verificação.** Testes de ponta a ponta com as medidas B1 a B10 em 360 × 640, 390 × 664 e 768 × 1024, nos três motores; conferência visual; teste em iPhone e Android reais.
+2. **[concluído] Painel "Personalizar".** Aparência, textos, cenas, filtros e sequência/ZIP saem da página e vão para um painel que sobe de baixo (diálogo acessível). Meta: B5.
+3. **[concluído] Importação em fluxo curto.** Resumo essencial em até 1,5 tela, "Confirmar" fixo embaixo, detalhes recolhidos. Meta: B7.
+4. **[concluído] Toque como entrada principal.** Deslizar para trocar de cena, progresso segmentado, alvos de 44 px, dica de teclado só com mouse e teclado. Meta: B6.
+5. **[concluído no emulador; falta aparelho real] Verificação.** Testes de ponta a ponta com as medidas B1 a B10 em 360 × 640, 390 × 664 e 768 × 1024, nos três motores; conferência visual; teste em iPhone e Android reais.
 
 Não faz parte desta fase: mudar cálculos, descobertas, cenas ou a exportação. Regras de privacidade e de não simular publicação continuam valendo.
 
 ## Decisões pendentes (recomendação entre parênteses)
-- **UX1 — Personalização:** painel que sobe de baixo. *Decidido pelo usuário (recomendação aprovada).* O incremento 1 usa uma seção recolhida como passo intermediário; o painel que sobe de baixo é o incremento 2.
+- **UX1 — Personalização:** painel que sobe de baixo. *Decidido pelo usuário (recomendação aprovada).* Implementado no incremento 2 (diálogo acessível, foco preso, fundo inerte).
 - **UX2 — Ação principal fixa:** "Compartilhar" em destaque com "Baixar" ao lado. *Decidido.* Onde o navegador não compartilha arquivos, "Baixar PNG" é o destaque.
 - **UX3 — Modo de histórias como padrão no celular:** manter como opção, não como padrão. *Decidido.*
 - **D1 — Fontes locais:** adicionar `@fontsource/barlow-condensed` e `@fontsource-variable/inter` (OFL, sem rede em execução). *Recomendado.* Alternativa: fontes do sistema, com resultado visual e de exportação menos previsível.
