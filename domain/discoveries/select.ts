@@ -44,6 +44,8 @@ export function selectDiscoveries(input: DiscoveryInput): DiscoveryResult {
   for (const d of candidates) {
     if (d.score < MIN_SCORE) { leaveOut(d, `pontuação baixa (${Math.round(d.score)}; mínimo ${MIN_SCORE})`); continue }
     const clash = familyTaken.get(d.family)
+    // Os totais soltos (distância, tempo, subida) ficam disponíveis como extras quando o mosaico já os mostra.
+    if (clash === 'year-in-numbers') { leaveOut(d, 'os mesmos totais já aparecem em "O ano em fichas"'); continue }
     if (clash) { discarded.push({ id: d.id, reason: `redundante com "${clash}" (mesma família: ${d.family})` }); continue }
     const sharedSubject = d.subjectActivityIds?.find((id) => subjectTaken.has(id))
     if (sharedSubject) { discarded.push({ id: d.id, reason: `destaca a mesma atividade já mostrada em "${subjectTaken.get(sharedSubject)}"` }); continue }

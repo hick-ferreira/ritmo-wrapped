@@ -35,7 +35,7 @@ const edit = computed(() => (story.current ? story.plan.edits[story.current.id] 
 function sceneFor(d: Discovery) {
   const e = story.plan.edits[d.id]
   return renderScene(d, {
-    format: story.format, palette: story.palette, signature: story.signature, measure, fontCss: FONT_FACE_CSS,
+    format: story.format, palette: story.palette, signature: story.signature, tone: story.tone, measure, fontCss: FONT_FACE_CSS,
     title: e?.title, subtitle: e?.subtitle,
   })
 }
@@ -51,7 +51,7 @@ const prepared = ref<Prepared[]>([])
 const kb = (n: number) => `${Math.round(n / 1024)} KB`
 
 // Qualquer mudança que altere o desenho invalida a sequência já preparada (evita baixar algo diferente da prévia).
-watch(() => [story.format, story.palette, story.signature, story.plan, story.year, story.includeIndoor], () => {
+watch(() => [story.format, story.palette, story.signature, story.tone, story.plan, story.year, story.includeIndoor], () => {
   if (prepared.value.length) exportInfo.value = 'Você alterou a retrospectiva depois de preparar a sequência. Prepare de novo para baixar a versão atual.'
   prepared.value = []
 }, { deep: true })
@@ -190,6 +190,21 @@ watch([exportInfo, exportError], () => {
 // O aviso fala da cena que acabou de ser gerada: ao trocar de cena, some.
 watch(() => story.index, () => { toastShown.value = false })
 onBeforeUnmount(() => clearTimeout(toastTimer))
+let lastTabBackwards = false
+/**
+ * Rede de segurança do foco preso: no Safari o Tab pula botões, então o primeiro item "focável" do painel (Fechar) pode não
+ * ser o primeiro que o navegador realmente alcança, e Shift+Tab escaparia. Se o foco sair do painel aberto, ele volta.
+ */
+function keepFocusInside(e: FocusEvent) {
+  if (!sheetOpen.value) return
+  const sheet = document.getElementById('ferramentas')
+  if (!sheet || (e.target instanceof Node && sheet.contains(e.target))) return
+  const items = [...sheet.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]')].filter((el) => el.getClientRects().length)
+  const target = lastTabBackwards ? items.at(-1) : items[0]
+  ;(target ?? sheet).focus()
+}
+onMounted(() => document.addEventListener('focusin', keepFocusInside))
+onBeforeUnmount(() => document.removeEventListener('focusin', keepFocusInside))
 /** Tab e Shift+Tab circulam dentro do painel enquanto ele está aberto. */
 function trapTab(e: KeyboardEvent) {
   if (!sheetOpen.value) return
@@ -198,6 +213,7 @@ function trapTab(e: KeyboardEvent) {
   const items = [...sheet.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]')].filter((el) => el.getClientRects().length > 0)
   if (!items.length) return
   const first = items[0]!, last = items[items.length - 1]!
+  lastTabBackwards = e.shiftKey
   const active = document.activeElement
   if (e.shiftKey && (active === first || active === document.getElementById('ferramentas-titulo') || !sheet.contains(active))) { e.preventDefault(); last.focus() }
   else if (!e.shiftKey && (active === last || !sheet.contains(active))) { e.preventDefault(); first.focus() }
@@ -258,7 +274,7 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
               <p v-if="!fontsReady && !fontsFailed" class="loading" role="status">Carregando fontes locais…</p>
               <p v-else-if="fontsFailed" class="loading" role="alert">Não foi possível carregar as fontes locais.</p>
               <Transition name="scene" mode="out-in">
-                <div v-if="scene" :key="story.current!.id + story.format + story.palette + story.signature + JSON.stringify(edit)" class="svg" v-html="scene.svg" />
+                <div v-if="scene" :key="story.current!.id + story.format + story.palette + story.signature + story.tone + JSON.stringify(edit)" class="svg" v-html="scene.svg" />
               </Transition>
             </div>
           </div>
@@ -307,6 +323,9 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
             </label>
             <label>Paleta
               <select v-model="story.palette"><option v-for="p in PALETTE_IDS" :key="p" :value="p">{{ PALETTES[p].name }}</option></select>
+            </label>
+            <label>Blocos de cor
+              <select v-model="story.tone"><option value="auto">Automático: uma cor por cena</option><option value="off">Sempre o fundo da paleta</option></select>
             </label>
             <label class="check"><input v-model="story.signature" type="checkbox"> Mostrar assinatura “Ritmo Wrapped”</label>
           </div>

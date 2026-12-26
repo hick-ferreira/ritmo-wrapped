@@ -8,6 +8,7 @@ import { computed, onMounted, ref } from 'vue'
 import { evaluateAll } from '~/domain/discoveries'
 import { qaDatasets, QA_LONG_TITLE } from '~/dev/qaFixtures'
 import { renderScene } from '~/design/scenes'
+import { TONE_IDS, type ToneId } from '~/design/tokens'
 import { FONT_FACE_CSS, loadFonts } from '~/design/fonts'
 import { canvasMeasurer, type Measurer } from '~/design/text'
 import { FORMATS, PALETTES, PALETTE_IDS, type FormatId, type PaletteId } from '~/design/tokens'
@@ -17,6 +18,7 @@ const datasetId = ref(datasets[0]!.id)
 const format = ref<FormatId>('story')
 const palette = ref<PaletteId>('noite-lima')
 const longText = ref(false)
+const tone = ref<'off' | 'auto' | ToneId>('off')
 const showSafe = ref(true)
 const ready = ref(false)
 let measure: Measurer | undefined
@@ -28,14 +30,14 @@ onMounted(async () => {
 })
 
 const dataset = computed(() => datasets.find((d) => d.id === datasetId.value)!)
-const discoveries = computed(() => evaluateAll({ activities: dataset.value.activities, year: dataset.value.year, range: dataset.value.range }))
+const discoveries = computed(() => evaluateAll({ activities: dataset.value.activities, year: dataset.value.year, range: dataset.value.range, scope: dataset.value.scope }))
 
 const scenes = computed(() => {
   if (!ready.value) return []
   return discoveries.value.map((d) => ({
     d,
     scene: renderScene(d, {
-      format: format.value, palette: palette.value, measure, fontCss: FONT_FACE_CSS,
+      format: format.value, palette: palette.value, tone: tone.value, measure, fontCss: FONT_FACE_CSS,
       ...(longText.value && (d.id === 'opening' || d.id === 'closing') ? { title: QA_LONG_TITLE } : {}),
     }),
   }))
@@ -66,6 +68,9 @@ const safeStyle = computed(() => {
       </label>
       <label>Paleta
         <select v-model="palette"><option v-for="p in PALETTE_IDS" :key="p" :value="p">{{ PALETTES[p].name }}</option></select>
+      </label>
+      <label>Bloco de cor
+        <select v-model="tone"><option value="off">Desligado (fundo da paleta)</option><option value="auto">Automático por cena</option><option v-for="t in TONE_IDS" :key="t" :value="t">{{ t }}</option></select>
       </label>
       <label class="check"><input v-model="longText" type="checkbox"> Texto longo na abertura e no encerramento</label>
       <label class="check"><input v-model="showSafe" type="checkbox"> Mostrar margens de segurança</label>

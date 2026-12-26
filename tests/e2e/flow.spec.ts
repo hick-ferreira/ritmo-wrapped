@@ -105,6 +105,18 @@ test('exportação: PNG individual, sequência e ZIP com dimensões exatas', asy
   expect(net.errors).toEqual([])
 })
 
+test('bloco de cor: automático por padrão, "sempre o fundo da paleta" volta ao fundo escuro, e a prévia reflete a escolha', async ({ page }) => {
+  await importAndConfirm(page)
+  const fundo = () => page.locator('.frame svg').first().evaluate((el) => el.querySelector('rect')!.getAttribute('fill'))
+  // A abertura usa o bloco na cor de destaque da paleta padrão (Noite e Lima); o seletor fica em "Aparência".
+  await expect.poll(fundo).toBe('#C6F432')
+  const aparencia = page.locator('select').filter({ has: page.locator('option', { hasText: 'Sempre o fundo da paleta' }) })
+  await aparencia.selectOption('off')
+  await expect.poll(fundo).toBe('#0B0F0C')
+  await aparencia.selectOption('auto')
+  await expect.poll(fundo).toBe('#C6F432')
+})
+
 test('texto que não cabe na cena bloqueia a exportação', async ({ page }) => {
   await importAndConfirm(page)
   await page.locator('input[type=text]').fill('x'.repeat(90))

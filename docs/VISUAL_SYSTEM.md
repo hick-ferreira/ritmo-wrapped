@@ -160,6 +160,31 @@ Cada cena declara o que exige e o que mostra em `evidence.limitations`.
 - **Placar de encerramento:** o ano em destaque e, abaixo, 2 a 4 números em duas colunas (km, corridas, maior dia somado ou média por corrida, maior numa só gravação), todos no mesmo tamanho (o maior em que o mais largo cabe na coluna), com unidade ao lado e rótulo embaixo. A primeira célula tem filete de destaque. A frase de explicação não é desenhada (repetiria os números; segue no texto alternativo) e volta a aparecer se o usuário editar o subtítulo.
 - **Tipografia:** o sinal de menos é o tipográfico (U+2212), nunca o hífen; número e artigo de uma letra ficam presos à palavra seguinte para nenhuma linha terminar com eles.
 
+## 18. Direção de arte v2: blocos de cor, fichas e composições novas (Fase 13)
+Pedido do usuário: mais energia e variedade entre os cards, com inspiração **conceitual** em retrospectivas esportivas. Vale a regra da seção 10: nada de copiar layout, ilustração, marca ou identidade de terceiros. O que se aproveita é só o princípio geral (cada card com identidade de cor própria, números dominantes, módulos com rótulo). Fora de escopo, por regra: lugares, cidades e países (o CSV não tem GPS), selos de julgamento sem estatística, brilhos e sombras decorativas, foto da pessoa (fica para uma etapa à parte, só local).
+
+**Blocos de cor por cena.** O fundo de cada cena pode mudar de tom dentro da paleta escolhida (nunca cor gerada):
+**Controle do usuário (no app):** Personalizar > Aparência > "Blocos de cor": *Automático: uma cor por cena* (padrão) ou *Sempre o fundo da paleta*. A escolha vale para a prévia e para o PNG, que usam o mesmo SVG.
+
+| Tom | Fundo | Texto | Uso típico (automático) |
+|---|---|---|---|
+| `base` | fundo da paleta | texto da paleta | cenas de leitura (ritmo mensal, equivalência, subida) |
+| `destaque` | cor de destaque da paleta | cor escura da paleta | abertura, encerramento, maior corrida |
+| `claro` | cor do texto da paleta | cor do fundo da paleta | números do ano, tempo, consistência, melhor ritmo |
+- Cores fixas em `design/tokens.ts` (`TONES`), sem opacidade; `tests/unit/tones.test.ts` calcula o contraste de cada par (texto, apoio e destaque com pelo menos 4,5:1 sobre o fundo, e texto principal com pelo menos 4,5:1 sobre as fichas).
+- **Papel e Tinta não tem o tom `destaque`**: o laranja-avermelhado dá só 4,5:1 com o texto escuro, sem margem para um texto de apoio distinguível. O tom pedido cai para `base`, nunca para uma cor inventada.
+- O tom automático depende só da cena (`autoTone(id)`), não da ordem nem do que o usuário ativou, e o resultado é o mesmo SVG na prévia e no PNG. O usuário poderá fixar "sempre fundo da paleta" (etapa 3).
+- Nas fichas e blocos internos só se usa o texto principal; o texto de apoio (`muted`) não tem contraste garantido sobre `line`.
+
+**Fichas e raio.** Um único raio (`RADIUS`, 28 px) para blocos e fichas; sem sombras. A ficha principal usa o destaque como fundo e as demais usam o tom de linha.
+
+**Composições novas** (já são descobertas do motor desde a etapa 2; ver `docs/DATA_CONTRACT.md` §13 para as regras, os mínimos e as limitações; todas desenhadas só com dados já calculados):
+1. **Mosaico de fichas** (`mosaic`): a ficha principal (distância) ocupa a coluna da esquerda e as outras empilham à direita; em área larga e baixa (quadrado), a principal fica em cima. O rótulo vai no topo da ficha e o número encostado na base. Ficha sem dado não existe (nunca vira zero).
+2. **Dias ativos por mês** (`month-dots`): um ponto por dia do mês, em blocos de 7 colunas, com a contagem do mês no canto. Dia com atividade = ponto grande e na cor de destaque; dia sem atividade = ponto pequeno (a informação não depende só da cor). Mês fora do arquivo vira "sem dados" (nunca zero); mês parcial leva asterisco e uma nota por mês ("* dez: dados só até 16/12") e nunca é o destaque. Empate no topo: os dois meses são destacados e a frase diz "com N cada". O número de colunas de meses (1, 2, 3, 4 ou 6) é escolhido para maximizar o ponto.
+3. **Pilhas por faixa** (`unit-stacks`): cada tijolo é uma ocorrência; quando a pilha não cabe, a legenda diz "1 tijolo = N corridas" e o último tijolo é parcial. A contagem de cada faixa é escrita (inclusive o 0, que é dado verdadeiro).
+
+**Verificação (obrigatória a cada mudança de composição):** `node scripts/qa/build.mjs <pasta>/qa.js && node scripts/qa/run.mjs <pasta>/qa.js` confere, no navegador com as fontes reais, texto dentro das margens de segurança, textos sem sobreposição e formas dentro da arte em todas as cenas × formatos × paletas × tons (resultado atual: 2.556 variações, 0 problemas). Além disso, inspeção visual dos PNGs.
+
 ## 15. Movimento
 Animação só quando ajuda a entender: entrada de número (contagem curta), crescimento de barras, avanço entre cenas. Duração ≤ 600 ms, easing suave, nada em loop. `prefers-reduced-motion` desliga tudo e mostra o estado final. A exportação PNG é sempre o estado final estático.
 

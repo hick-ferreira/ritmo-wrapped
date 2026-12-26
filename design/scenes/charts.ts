@@ -2,7 +2,7 @@ import type { ChartData } from '../../domain/discoveries/types'
 import { dayNumber, formatDayMonth } from '../../utils/dates'
 import { formatInteger, formatKm } from '../../utils/formatters'
 import { fitOneLine, fitWrapped, esc, type Measurer } from '../text'
-import { FONT_STACK, type FontRole, type Palette } from '../tokens'
+import { FONT_STACK, RADIUS, type FontRole, type Palette } from '../tokens'
 
 export type Rect = { x: number; y: number; w: number; h: number }
 export type HeroCtx = { rect: Rect; pal: Palette; measure: Measurer; anchorBottom: boolean; center?: boolean }
@@ -21,6 +21,8 @@ const rect = (x: number, y: number, w: number, h: number, fill: string, rx = 0) 
 export const MIN_HERO: Record<string, number> = {
   'big-number': 240, 'monthly-bars': 380, 'calendar-grid': 400, 'streak-strip': 420, 'week-profile': 380,
   'hour-profile': 340, 'milestone-line': 400, 'comparison-bars': 300, 'progress-ring': 440,
+  // month-dots: 2 linhas de meses (6 colunas no quadrado) + legenda + até 2 notas de mês parcial ≈ 440 px.
+  mosaic: 520, 'month-dots': 440, 'unit-stacks': 440,
 }
 
 // ---------- número monumental ----------
@@ -191,6 +193,150 @@ function bars(c: HeroCtx, items: { label: string; value?: number; state?: 'ok' |
   return out
 }
 
+// ---------- direção de arte v2: mosaico de fichas ----------
+const crect = (x: number, y: number, w: number, h: number, fill: string, rx = RADIUS) =>
+  w <= 0 || h <= 0 ? '' : `<rect x="${r(x)}" y="${r(y)}" width="${r(w)}" height="${r(h)}" rx="${r(Math.min(rx, w / 2, h / 2))}" fill="${fill}"/>`
+
+/**
+ * Mosaico: a ficha principal ocupa a coluna da esquerda inteira (alta) e as demais empilham à direita.
+ * Em área larga e baixa (quadrado), vira uma grade com a principal em cima. A ficha principal usa a cor de
+ * destaque como fundo; as outras usam o tom de "linha". Nas fichas só se usa o texto principal (nunca o de apoio).
+ */
+function mosaic(c: HeroCtx, cells: { label: string; value: string; unit?: string }[]): string {
+  const { rect: R, pal, measure } = c
+  const n = cells.length
+  const gap = 20, padX = 32, padY = 26
+  const tall = R.h >= R.w * 0.78 && n >= 3
+  type Box = { x: number; y: number; w: number; h: number; main: boolean }
+  const boxes: Box[] = []
+  if (tall) {
+    const leftW = Math.round((R.w - gap) * 0.56)
+    boxes.push({ x: R.x, y: R.y, w: leftW, h: R.h, main: true })
+    const rest = n - 1, rh = (R.h - gap * (rest - 1)) / rest
+    for (let i = 0; i < rest; i++) boxes.push({ x: R.x + leftW + gap, y: R.y + i * (rh + gap), w: R.w - leftW - gap, h: rh, main: false })
+  } else {
+    const topH = Math.round((R.h - gap) * 0.5)
+    boxes.push({ x: R.x, y: R.y, w: R.w, h: topH, main: true })
+    const rest = n - 1, cols = rest <= 3 ? rest : 2
+    const rows = Math.ceil(rest / cols), rh = (R.h - topH - gap - gap * (rows - 1)) / rows
+    const cw = (R.w - gap * (cols - 1)) / cols
+    for (let i = 0; i < rest; i++) boxes.push({ x: R.x + (i % cols) * (cw + gap), y: R.y + topH + gap + Math.floor(i / cols) * (rh + gap), w: cw, h: rh, main: false })
+  }
+  let out = ''
+  cells.forEach((cell, i) => {
+    const b = boxes[i]!
+    const fill = b.main ? pal.accent : pal.line
+    const ink = b.main ? pal.bg : pal.ink
+    out += crect(b.x, b.y, b.w, b.h, fill)
+    const labelSize = b.main ? 34 : 30
+    out += txt(b.x + padX, b.y + padY + labelSize * 0.8, cell.label, { size: labelSize, role: 'display', weight: 600, fill: ink, ls: 2 })
+    const maxW = b.w - padX * 2
+    // Ficha principal: a unidade vai numa linha própria, abaixo do número, para o número usar a largura toda.
+    const stackUnit = tall && b.main && !!cell.unit
+    const unitSize = stackUnit ? 56 : 0
+    const avail = b.h - padY - labelSize * 1.5 - padY - (stackUnit ? unitSize + 14 : 0)
+    const widthAt = (s: number) => measure(cell.value, s, 'display', 700) + (cell.unit && !stackUnit ? s * 0.14 + measure(cell.unit, s * 0.3, 'display', 600) : 0)
+    let size = Math.max(48, Math.min(b.main ? 360 : 170, avail / 0.74))
+    while (size > 48 && widthAt(size) > maxW) size -= 4
+    // Número encostado na base da ficha (o rótulo fica no topo): composição editorial, sem miolo vazio.
+    const bottom = b.y + b.h - padY
+    const base = stackUnit ? bottom - unitSize - 14 : bottom - 6
+    out += txt(b.x + padX, base, cell.value, { size, role: 'display', weight: 700, fill: ink })
+    if (cell.unit) out += stackUnit
+      ? txt(b.x + padX, bottom - 4, cell.unit, { size: unitSize, role: 'display', weight: 600, fill: ink })
+      : txt(b.x + padX + measure(cell.value, size, 'display', 700) + size * 0.14, base, cell.unit, { size: size * 0.3, role: 'display', weight: 600, fill: ink })
+  })
+  return out
+}
+
+// ---------- direção de arte v2: dias ativos por mês (um ponto por dia) ----------
+/** Escolhe o número de colunas de meses que dá o maior passo entre pontos. */
+function monthDotsLayout(R: Rect, n: number): { cols: number; rows: number; pitch: number; bw: number; bh: number; labelH: number; gx: number; gy: number } {
+  const labelH = 52, gx = 24, gy = 26
+  let best: ReturnType<typeof monthDotsLayout> | undefined
+  for (const cols of [1, 2, 3, 4, 6]) {
+    if (cols > n) continue
+    const rows = Math.ceil(n / cols)
+    const bw = (R.w - gx * (cols - 1)) / cols
+    const pitch = Math.min(bw / 7, (R.h - gy * (rows - 1) - rows * labelH) / (rows * 5))
+    if (!best || pitch > best.pitch) best = { cols, rows, pitch, bw, bh: labelH + pitch * 5, labelH, gx, gy }
+  }
+  return best!
+}
+
+function monthDots(c: HeroCtx, chart: Extract<ChartData, { kind: 'month-dots' }>, legendItems: LegendItem[], notes: string[]): string {
+  const { rect: R, pal, measure } = c
+  const lg = legend(c, R.x, 0, R.w, legendItems)
+  // Uma nota por mês parcial, cada uma numa linha própria (nunca quebrada no meio).
+  const noteH = notes.length ? notes.length * 36 + 6 : 0
+  const area = { x: R.x, y: R.y, w: R.w, h: R.h - lg.h - noteH - 20 }
+  const L = monthDotsLayout(area, chart.months.length)
+  const gridW = L.cols * L.bw + (L.cols - 1) * L.gx
+  const gridH = L.rows * L.bh + (L.rows - 1) * L.gy
+  const y0 = area.y + Math.max(0, (area.h - gridH) / 2)
+  const labelSize = 30, countSize = Math.min(48, Math.max(34, L.bw * 0.22))
+  let out = ''
+  chart.months.forEach((m, i) => {
+    const col = i % L.cols, row = Math.floor(i / L.cols)
+    const x = R.x + (R.w - gridW) / 2 + col * (L.bw + L.gx)
+    const y = y0 + row * (L.bh + L.gy)
+    const hi = !!chart.highlight?.includes(m.month)
+    const active = new Set(m.activeDays)
+    if (hi) out += crect(x - 10, y - 8, L.bw + 20, L.bh + 16, pal.line, 18)
+    out += txt(x, y + labelSize * 0.9, m.label.toUpperCase() + (m.partial ? '*' : ''), { size: labelSize, role: 'display', weight: 600, fill: hi ? pal.ink : pal.muted, ls: 1 })
+    if (m.status === 'outside-coverage') {
+      // Coluna estreita (quadrado, 6 colunas): "sem dados" quebra em duas linhas em vez de invadir a margem.
+      const fits = measure('sem dados', 28, 'text', 400) <= L.bw
+      if (fits) out += txt(x, y + L.labelH + 36, 'sem dados', { size: 28, fill: pal.muted })
+      else { out += txt(x, y + L.labelH + 32, 'sem', { size: 28, fill: pal.muted }); out += txt(x, y + L.labelH + 66, 'dados', { size: 28, fill: pal.muted }) }
+      return
+    }
+    out += txt(x + L.bw, y + countSize * 0.82, String(m.activeDays.length), { size: countSize, role: 'display', weight: 700, fill: hi && pal.accentTextSafe ? pal.accent : pal.ink, anchor: 'end' })
+    const gridX = x + (L.bw - L.pitch * 7) / 2
+    for (let d = 1; d <= m.daysInMonth; d++) {
+      const cx = gridX + ((d - 1) % 7) * L.pitch + L.pitch / 2
+      const cy = y + L.labelH + Math.floor((d - 1) / 7) * L.pitch + L.pitch / 2
+      out += active.has(d)
+        ? `<circle cx="${r(cx)}" cy="${r(cy)}" r="${r(L.pitch * 0.38)}" fill="${pal.accent}"/>`
+        : `<circle cx="${r(cx)}" cy="${r(cy)}" r="${r(Math.max(L.pitch * 0.14, 2.5))}" fill="${pal.muted}"/>`
+    }
+  })
+  const legendTop = R.y + R.h - lg.h - noteH
+  out += legend(c, R.x, legendTop, R.w, legendItems).svg
+  notes.forEach((l, k) => { out += txt(R.x, legendTop + lg.h + 28 + k * 36, l, { size: 28, fill: pal.muted }) })
+  return out
+}
+
+// ---------- direção de arte v2: pilhas de quadrados por faixa ----------
+function unitStacks(c: HeroCtx, chart: Extract<ChartData, { kind: 'unit-stacks' }>): string {
+  const { rect: R, pal } = c
+  const n = chart.bands.length
+  const labelH = 70, countH = 56, gap = 18
+  const colW = (R.w - gap * (n - 1)) / n
+  const max = Math.max(...chart.bands.map((b) => b.count), 1)
+  const plotH = R.h - labelH - countH - 56
+  const brickW = Math.min(colW * 0.7, 120), brickH = Math.min(brickW * 0.34, 34)
+  const step = brickH + 6
+  const rowsMax = Math.max(1, Math.floor(plotH / step))
+  const unit = Math.max(1, Math.ceil(max / rowsMax))
+  let out = ''
+  chart.bands.forEach((b, i) => {
+    const x = R.x + i * (colW + gap)
+    const hi = i === chart.highlight
+    const base = R.y + R.h - labelH
+    const full = Math.floor(b.count / unit), rest = (b.count % unit) / unit
+    const sx = x + (colW - brickW) / 2
+    for (let k = 0; k < full; k++) out += crect(sx, base - (k + 1) * step + 2, brickW, brickH, hi ? pal.accent : pal.muted, 6)
+    if (rest > 0) out += crect(sx, base - (full + 1) * step + 2 + brickH * (1 - rest), brickW, brickH * rest, hi ? pal.accent : pal.muted, 4)
+    out += rect(x, base + 8, colW, 4, pal.line)
+    const top = base - Math.ceil(b.count / unit) * step + 2
+    out += txt(x + colW / 2, Math.max(R.y + countH * 0.8, top - 14), String(b.count), { size: 44, role: 'display', weight: 700, fill: pal.ink, anchor: 'middle' })
+    out += txt(x + colW / 2, R.y + R.h - 14, b.label, { size: 30, role: 'display', weight: hi ? 700 : 600, fill: hi ? pal.ink : pal.muted, anchor: 'middle' })
+  })
+  if (unit > 1) out += txt(R.x + R.w, R.y + 4, `1 tijolo = ${unit} ${chart.unitName}`, { size: 28, fill: pal.muted, anchor: 'end' })
+  return out
+}
+
 // ---------- legenda ----------
 type LegendItem = { fill: string; label: string }
 const LEGEND_SIZE = 28
@@ -284,6 +430,15 @@ export function renderChartHero(c: HeroCtx, chart: ChartData | undefined, headli
       return duo(c, chart.rows)
     case 'scoreboard':
       return scoreboard(c, headline.value, chart.cells)
+    case 'mosaic':
+      return mosaic(c, chart.cells)
+    case 'month-dots': {
+      const items: LegendItem[] = [{ fill: pal.accent, label: 'dia com atividade' }, { fill: pal.muted, label: 'dia sem atividade' }]
+      const notes = chart.months.filter((m) => m.partial).map((m) => `* ${m.label}: dados só ${m.partial}`)
+      return monthDots(c, chart, items, notes)
+    }
+    case 'unit-stacks':
+      return unitStacks(c, chart)
     case 'week':
       return bars(c, chart.labels.map((l, i) => ({ label: l, value: chart.counts[i] })), chart.highlight, formatInteger(chart.counts[chart.highlight]!), { labelAll: (v) => formatInteger(v) })
     case 'calendar': {
@@ -312,7 +467,8 @@ export function renderChartHero(c: HeroCtx, chart: ChartData | undefined, headli
     case 'daypart': {
       const rowH = Math.min(120, R.h / chart.labels.length)
       const max = Math.max(...chart.counts, 1)
-      const labelW = 250
+      // Rótulos longos ("Corrida de trilha") ganham a largura de que precisam; os curtos mantêm os 250 px de sempre.
+      const labelW = Math.min(R.w * 0.5, Math.max(250, ...chart.labels.map((l) => measure(l, 38, 'display', 700) + 28)))
       let out = ''
       chart.labels.forEach((l, i) => {
         const y = R.y + i * rowH

@@ -15,14 +15,16 @@ async function build(): Promise<Item[]> {
   const measure = canvasMeasurer()
   const items: Item[] = []
   for (const set of qaDatasets()) {
-    const all = evaluateAll({ activities: set.activities, year: set.year, range: set.range })
-    for (const d of all) {
+    for (const d of evaluateAll({ activities: set.activities, year: set.year, range: set.range, scope: set.scope })) {
       for (const format of Object.keys(FORMATS) as FormatId[]) {
         for (const palette of PALETTE_IDS) {
           const base = { format, palette, measure, fontCss: FONT_FACE_CSS }
           const variants: [string, Parameters<typeof renderScene>[1]][] = [['padrao', base]]
           if (d.id === 'opening' || d.id === 'closing') variants.push(['texto-longo', { ...base, title: d.id === 'closing' ? QA_LONG_PHRASE : QA_LONG_TITLE }])
           if (d.id === 'longest-run' || d.id === 'total-distance') variants.push(['sem-assinatura', { ...base, signature: false }])
+          // Direção de arte v2: bloco de cor automático em todas as cenas; as composições novas em todos os tons.
+          variants.push(['bloco-auto', { ...base, tone: 'auto' }])
+          if (['year-in-numbers', 'consistency', 'distance-bands', 'main-sport'].includes(d.id)) variants.push(['bloco-destaque', { ...base, tone: 'destaque' }], ['bloco-claro', { ...base, tone: 'claro' }])
           for (const [variant, opts] of variants) {
             const s = renderScene(d, opts)
             items.push({ key: `${set.id}/${d.id}/${format}/${palette}/${variant}`, dataset: set.id, id: d.id, format, palette, variant, svg: s.svg, overflow: s.overflow })

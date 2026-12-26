@@ -1,4 +1,5 @@
 import type { Activity } from '../activities/types'
+import { ACTIVITY_TYPE_LABELS, isRunningType } from '../activities/labels'
 import { isPositiveFinite } from '../activities/validation'
 import {
   DAY_PART_LABEL, DISTANCE_BUCKETS, aggregatePace, biggestDay, biggestWeek, busiestMonth, compareYearOverYear, filterActivities, summarize,
@@ -9,7 +10,7 @@ import {
 import { addDays, dayKey, daysBetween, formatDayMonth, formatDayMonthShort, monthName, weekdayName, weekStartKey } from '../../utils/dates'
 import { formatHours, formatInteger, formatKm, formatKmValue, formatPace, formatPercentChange } from '../../utils/formatters'
 import { COL, baseLimitations, confidenceFor, type Ctx, type Rule, type RuleResult } from './context'
-import type { Complement, Discovery } from './types'
+import type { ChartData, Complement, Discovery } from './types'
 
 const MONTH_LABELS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const WEEKDAY_LABELS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom']
@@ -106,6 +107,18 @@ function make(ctx: Ctx, d: Draft): RuleResult {
 
 const total = (ctx: Ctx) => ctx.summary.distanceMeters
 
+/**
+ * Mês parcial = o arquivo cobre só parte dele. Texto curto ("até 16/12", "a partir de 02/01") ou undefined.
+ * Definição única, usada pelo ritmo mensal e pelos dias ativos por mês.
+ */
+function partialOfMonth(ctx: Ctx, month: number): string | undefined {
+  const start = `${ctx.year}-${String(month).padStart(2, '0')}-01`
+  const end = addDays(month === 12 ? `${ctx.year + 1}-01-01` : `${ctx.year}-${String(month + 1).padStart(2, '0')}-01`, -1)!
+  if (ctx.period.to >= start && ctx.period.to < end) return `até ${formatDayMonthShort(ctx.period.to)}`
+  if (ctx.period.from > start && ctx.period.from <= end) return `a partir de ${formatDayMonthShort(ctx.period.from)}`
+  return undefined
+}
+
 const opening: Rule = {
   id: 'opening',
   run: (ctx) => make(ctx, {
@@ -139,7 +152,7 @@ const timeTotal: Rule = {
     if (t.value === undefined) return 'nenhuma atividade com tempo cronometrado'
     if (t.counted < 5) return 'menos de 5 atividades com tempo: o total diz pouco'
     return make(ctx, {
-      id: 'time-total', role: 'escala', family: 'time', title: 'Horas em movimento',
+      id: 'time-total', role: 'escala', family: 'distance', title: 'Horas em movimento',
       headline: { value: formatHours(t.value).replace(' h', ''), unit: 'h' }, rawValue: t.value, visual: 'big-number', score: 45,
       explanation: `Tempo cronometrado somado de ${formatInteger(t.counted)} atividades.`,
       metric: 'Soma do tempo cronometrado ("Tempo" do Garmin)', timeBasis: 'timer', used: t.counted, excluded: t.missing, cols: [COL.timer],
@@ -156,7 +169,7 @@ const elevation: Rule = {
     if (e.meters === undefined) return 'sem dado de subida'
     if (e.coverage < 0.5) return `só ${pct(e.coverage)} das atividades ao ar livre têm subida (mínimo 50%)`
     return withoutIndoor(ctx, make(ctx, {
-      id: 'elevation-total', role: 'escala', family: 'elevation', title: 'Para cima',
+      id: 'elevation-total', role: 'escala', family: 'distance', title: 'Para cima',
       headline: { value: formatInteger(e.meters), unit: 'm de subida' }, rawValue: e.meters, visual: 'big-number', score: 45,
       explanation: `Soma da subida total de ${formatInteger(e.counted)} atividades ao ar livre.`,
       metric: 'Soma de "Subida total" (esteira excluída)', used: e.counted, excluded: e.eligible - e.counted, cols: [COL.elevation],
@@ -192,6 +205,43 @@ const equivalence: Rule = {
   },
 }
 
+/**
+ * Dias com atividade em cada mês do ano (um ponto por dia no card). Mês fora do arquivo = "sem dados", nunca zero;
+ * mês coberto sem atividade = 0 verdadeiro; mês parcial é marcado e fica de fora do destaque.
+ */
+function activeDaysByMonth(ctx: Ctx, totalDays: number): { chart: ChartData; cardText: string; partialNotes: string[] } {
+  const series = monthlySeries(ctx.acts, ctx.year, ctx.range.firstDate ? ctx.range : { firstDate: ctx.acts[0]!.startDate, lastDate: ctx.acts.at(-1)!.startDate })
+  const byMonth = new Map<number, Set<number>>()
+  for (const a of ctx.acts) {
+    const k = dayKey(a.startDate)!
+    const m = +k.slice(5, 7)
+    byMonth.set(m, (byMonth.get(m) ?? new Set()).add(+k.slice(8, 10)))
+  }
+  const months = series.map((m) => {
+    const partial = partialOfMonth(ctx, m.month)
+    return {
+      month: m.month, label: MONTH_LABELS[m.month - 1]!, daysInMonth: new Date(Date.UTC(ctx.year, m.month, 0)).getUTCDate(),
+      activeDays: [...(byMonth.get(m.month) ?? [])].sort((a, b) => a - b),
+      status: m.status === 'outside-coverage' ? ('outside-coverage' as const) : ('ok' as const),
+      ...(partial ? { partial } : {}),
+    }
+  })
+  // Destaque: meses COMPLETOS com mais dias ativos. Só com pelo menos 2 completos, superando o menor deles.
+  // Empate de 2 meses: os dois são destacados e a frase diz que empataram; de 3 ou mais, não há líder claro (sem destaque).
+  const complete = months.filter((m) => m.status === 'ok' && !m.partial)
+  const most = complete.length ? Math.max(...complete.map((m) => m.activeDays.length)) : 0
+  const lowest = complete.length ? Math.min(...complete.map((m) => m.activeDays.length)) : 0
+  const leaders = complete.length >= 2 && most > 0 && most > lowest ? complete.filter((m) => m.activeDays.length === most) : []
+  const clear = leaders.length >= 1 && leaders.length <= 2 ? leaders : []
+  const head = `${formatInteger(totalDays)} dias com atividade no período.`
+  const names = clear.map((m) => monthName(m.month)!).join(' e ')
+  return {
+    chart: { kind: 'month-dots', months, ...(clear.length ? { highlight: clear.map((m) => m.month) } : {}) },
+    cardText: clear.length ? `${head} Mais dias ativos: ${names}, com ${formatInteger(most)}${clear.length > 1 ? ' cada' : ''}.` : head,
+    partialNotes: months.filter((m) => m.partial).map((m) => `${cap(monthName(m.month)!)} tem dados só ${m.partial}: mês parcial, fora do destaque.`),
+  }
+}
+
 const consistency: Rule = {
   id: 'consistency',
   run: (ctx) => {
@@ -199,14 +249,20 @@ const consistency: Rule = {
     if (days < 5) return 'menos de 5 dias com atividade'
     if (ctx.periodDays < 14) return 'período com menos de 14 dias'
     const share = days / ctx.periodDays
+    const monthDots = activeDaysByMonth(ctx, days)
     return make(ctx, {
-      id: 'consistency', role: 'consistencia', family: 'frequency', title: 'Presença no calendário',
-      headline: { value: formatInteger(days), unit: 'dias com corrida' }, rawValue: days, visual: 'calendar-grid',
+      id: 'consistency', role: 'consistencia', family: 'frequency', title: 'Dias ativos, mês a mês',
+      headline: { value: formatInteger(days), unit: 'dias com corrida' }, rawValue: days, visual: 'month-dots',
       score: clamp(55 + share * 40, 0, 90),
       explanation: `Você tem atividade registrada em ${formatInteger(days)} dos ${formatInteger(ctx.periodDays)} dias do período (${pct(share)})${ctx.summary.sessionCount !== days ? `, somando ${formatInteger(ctx.summary.sessionCount)} ${countNoun(ctx, ctx.summary.sessionCount)}` : ''}.`,
+      cardText: monthDots.cardText,
       metric: 'Dias locais distintos com atividade ÷ dias do período coberto', used: ctx.acts.length, excluded: 0, cols: [COL.date],
-      limits: ['Dias sem registro podem incluir treinos não exportados.'],
-      chart: { kind: 'calendar', from: ctx.period.from, to: ctx.period.to, activeDays: [...new Set(ctx.acts.map((a) => dayKey(a.startDate)!))].sort() },
+      limits: [
+        'Dias sem registro podem incluir treinos não exportados.',
+        'Meses fora do período do arquivo aparecem como "sem dados", não como zero.',
+        ...monthDots.partialNotes,
+      ],
+      chart: monthDots.chart,
     })
   },
 }
@@ -219,14 +275,7 @@ const monthlyRhythm: Rule = {
     if (withData.length < 3) return `só ${withData.length} mês(es) com distância (mínimo 3)`
     const best = busiestMonth(series)!
     // Mês parcial = o arquivo cobre só parte dele. Ele aparece marcado e NÃO entra na média (compararia 16 dias com 30).
-    const partialOf = (month: number): string | undefined => {
-      const start = `${ctx.year}-${String(month).padStart(2, '0')}-01`
-      const end = addDays(month === 12 ? `${ctx.year + 1}-01-01` : `${ctx.year}-${String(month + 1).padStart(2, '0')}-01`, -1)!
-      if (ctx.period.to >= start && ctx.period.to < end) return `até ${formatDayMonthShort(ctx.period.to)}`
-      if (ctx.period.from > start && ctx.period.from <= end) return `a partir de ${formatDayMonthShort(ctx.period.from)}`
-      return undefined
-    }
-    const partials = new Map(series.map((m) => [m.month, partialOf(m.month)] as const).filter(([, p]) => p !== undefined))
+    const partials = new Map(series.map((m) => [m.month, partialOfMonth(ctx, m.month)] as const).filter(([, p]) => p !== undefined))
     const complete = withData.filter((m) => !partials.has(m.month))
     const base = complete.length >= 2 ? complete : withData
     const avg = base.reduce((s, m) => s + m.distanceMeters!, 0) / base.length
@@ -633,11 +682,132 @@ const closing: Rule = {
   },
 }
 
+/**
+ * Mosaico "O ano em fichas": distância, dias ativos, tempo e subida numa cena só. Reaproveita exatamente os mesmos
+ * números e os mesmos mínimos das cenas de distância, tempo e subida (que passam a ser opcionais, para não repetir).
+ */
+const yearInNumbers: Rule = {
+  id: 'year-in-numbers',
+  run: (ctx) => {
+    const t = total(ctx)
+    if (t.value === undefined) return 'nenhuma atividade com distância válida'
+    const time = ctx.summary.timerTimeSeconds
+    const up = elevationSummary(ctx.acts)
+    const hasTime = time.value !== undefined && time.counted >= 5
+    const hasUp = up.meters !== undefined && up.coverage >= 0.5
+    const cells = [
+      { label: 'DISTÂNCIA TOTAL', value: km(t.value), unit: 'km' },
+      { label: 'DIAS ATIVOS', value: formatInteger(ctx.summary.activeDays) },
+      ...(hasTime ? [{ label: 'TEMPO TOTAL', value: formatHours(time.value).replace(' h', ''), unit: 'h' }] : []),
+      ...(hasUp ? [{ label: 'SUBIDA TOTAL', value: formatInteger(up.meters), unit: 'm' }] : []),
+    ]
+    if (cells.length < 3) return 'menos de 3 totais com dados (distância, dias ativos, tempo e subida)'
+    const parts = ['distância', 'dias ativos', ...(hasTime ? ['tempo'] : []), ...(hasUp ? ['subida'] : [])]
+    return make(ctx, {
+      id: 'year-in-numbers', role: 'escala', family: 'distance', title: 'O ano em fichas',
+      headline: { value: km(t.value), unit: 'km' }, rawValue: t.value, visual: 'mosaic', score: 86,
+      explanation: `${cap(parts.slice(0, -1).join(', '))} e ${parts.at(-1)} do período, cada um na sua ficha. ${totalExplanation(ctx, t.counted)}`,
+      cardText: `${cap(parts.slice(0, -1).join(', '))} e ${parts.at(-1)} do período.`,
+      metric: 'Totais do período: distância, dias locais distintos com atividade, tempo cronometrado e subida (esteira fora da subida)',
+      timeBasis: hasTime ? 'timer' : undefined, used: t.counted, excluded: t.missing,
+      cols: [COL.distance, COL.date, ...(hasTime ? [COL.timer] : []), ...(hasUp ? [COL.elevation] : []), COL.type],
+      limits: [
+        `Escopo: ${ctx.scopeName}.`,
+        ...(hasTime ? ['Tempo cronometrado: não é o tempo decorrido nem o tempo em movimento.'] : []),
+        ...(hasUp ? ['Subida: atividades em esteira ficam de fora; a altitude vem do relógio e varia de aparelho para aparelho.'] : []),
+        ...(marathonComplement(t.value) ? ['Equivalência ilustrativa: maratona = 42,195 km.'] : []),
+      ],
+      chart: { kind: 'mosaic', cells },
+      complement: marathonComplement(t.value),
+    })
+  },
+}
+
+/** Faixas fixas de distância por corrida (km): menos de 5, de 5 a menos de 10, de 10 a menos de 15, de 15 a menos de 21, 21 ou mais. */
+const BAND_EDGES = [5, 10, 15, 21]
+const BAND_LABELS = ['< 5', '5–10', '10–15', '15–21', '21+']
+const BAND_TEXT = ['menos de 5', '5 a 10', '10 a 15', '15 a 21', '21 ou mais']
+
+const distanceBands: Rule = {
+  id: 'distance-bands',
+  run: (ctx) => {
+    // Faixas de quilômetros só fazem sentido numa modalidade: 35 km de bicicleta e 10 km de corrida não se comparam.
+    if (ctx.acts.some((a) => !isRunningType(a.normalizedType))) return 'o recorte mistura modalidades: distâncias de esportes diferentes não se comparam'
+    // Uma corrida por dia local (as partes do mesmo dia somam), igual à contagem do restante do app.
+    const perSession = new Map<string, number>()
+    for (const a of ctx.withDistance) perSession.set(sessionKey(a), (perSession.get(sessionKey(a)) ?? 0) + a.distanceMeters!)
+    const sessions = [...perSession.values()]
+    if (sessions.length < 10) return `só ${sessions.length} ${sessions.length === 1 ? 'corrida' : 'corridas'} com distância (mínimo 10)`
+    const counts = BAND_LABELS.map(() => 0)
+    for (const m of sessions) {
+      const km = m / 1000
+      const i = BAND_EDGES.findIndex((e) => km < e)
+      counts[i === -1 ? BAND_EDGES.length : i]!++
+    }
+    if (counts.filter((c) => c > 0).length < 2) return 'todas as corridas caem numa só faixa de distância'
+    const max = Math.max(...counts)
+    const share = max / sessions.length
+    if (share > 0.85) return 'mais de 85% das corridas numa só faixa: não há variedade para contar'
+    const top = counts.indexOf(max)
+    const noun = countNoun(ctx, 2)
+    return make(ctx, {
+      id: 'distance-bands', role: 'descoberta', family: 'distance-mix', title: `Suas ${noun} por distância`,
+      headline: { value: BAND_LABELS[top]!, unit: 'km é a faixa mais comum' }, rawValue: max, visual: 'unit-stacks',
+      score: clamp(45 + 30 * (1 - share), 45, 75),
+      explanation: `A faixa de ${BAND_TEXT[top]} km foi a mais comum: ${formatInteger(max)} de ${formatInteger(sessions.length)} ${noun} (${pct(share)}).`,
+      cardText: `Faixa mais comum: ${BAND_TEXT[top]} km, com ${formatInteger(max)} ${noun}.`,
+      metric: 'Distância somada por corrida (as do mesmo dia valem uma), agrupada em faixas fixas de quilômetros',
+      used: ctx.withDistance.length, excluded: ctx.acts.length - ctx.withDistance.length, cols: [COL.distance, COL.date],
+      limits: [
+        'Faixas: menos de 5 km, de 5 a menos de 10, de 10 a menos de 15, de 15 a menos de 21 e 21 km ou mais.',
+        ...(ctx.scopeName === 'Corrida' ? ['Corridas feitas em partes no mesmo dia contam como uma, com a distância somada.'] : []),
+      ],
+      chart: { kind: 'unit-stacks', bands: BAND_LABELS.map((label, i) => ({ label, count: counts[i]! })), highlight: top, unitName: noun },
+    })
+  },
+}
+
+/** Só existe quando o recorte tem 2 ou mais modalidades de verdade (pelo menos 3 dias em cada uma das duas primeiras). */
+const mainSport: Rule = {
+  id: 'main-sport',
+  run: (ctx) => {
+    const byType = new Map<string, { days: Set<string>; seconds: number }>()
+    for (const a of ctx.acts) {
+      if (a.normalizedType === 'unknown') continue
+      const e = byType.get(a.normalizedType) ?? { days: new Set<string>(), seconds: 0 }
+      e.days.add(dayKey(a.startDate)!)
+      if (isPositiveFinite(a.timerTimeSeconds)) e.seconds += a.timerTimeSeconds
+      byType.set(a.normalizedType, e)
+    }
+    const list = [...byType].map(([type, e]) => ({ type: type as keyof typeof ACTIVITY_TYPE_LABELS, days: e.days.size, seconds: e.seconds }))
+      .sort((a, b) => b.days - a.days || b.seconds - a.seconds || a.type.localeCompare(b.type))
+    if (list.length < 2) return 'o recorte tem uma só modalidade'
+    if (list[0]!.days < 3 || list[1]!.days < 3) return 'menos de 3 dias com atividade em uma das duas modalidades principais'
+    const main = list[0]!
+    const shown = list.slice(0, 4)
+    const share = main.days / ctx.summary.activeDays
+    return make(ctx, {
+      id: 'main-sport', role: 'descoberta', family: 'modality', title: 'Seu esporte principal',
+      headline: { value: ACTIVITY_TYPE_LABELS[main.type], unit: 'é a modalidade com mais dias ativos' }, rawValue: main.days, visual: 'hour-profile',
+      score: clamp(58 + (1 - share) * 20, 58, 78),
+      explanation: `${ACTIVITY_TYPE_LABELS[main.type]} apareceu em ${formatInteger(main.days)} dos ${formatInteger(ctx.summary.activeDays)} dias com atividade (${pct(share)}).`,
+      metric: 'Dias locais distintos com atividade, por modalidade do arquivo',
+      used: ctx.acts.length, excluded: 0, cols: [COL.type, COL.date],
+      limits: [
+        'Conta dias com atividade, não distância nem tempo: modalidades diferentes não se comparam por quilômetro.',
+        'Um dia com mais de uma modalidade conta em cada uma; as barras não somam o total de dias ativos.',
+        ...(list.length > shown.length ? [`Mostradas as 4 modalidades com mais dias; há outras ${list.length - shown.length}.`] : []),
+      ],
+      chart: { kind: 'daypart', labels: shown.map((x) => ACTIVITY_TYPE_LABELS[x.type]), counts: shown.map((x) => x.days), highlight: 0 },
+    })
+  },
+}
+
 export const OPENING_RULE = opening
 export const CLOSING_RULE = closing
 export const CORE_RULES: Rule[] = [
-  totalDistance, timeTotal, elevation, equivalence, consistency, monthlyRhythm, longestRun, biggestDayRule,
+  yearInNumbers, totalDistance, timeTotal, elevation, equivalence, consistency, monthlyRhythm, longestRun, biggestDayRule,
   biggestWeekRule, dayStreak, weekStreak, weekdayHabit, timeOfDay, comeback, milestone, longRun,
-  bestPace, avgPace, paceEvolutionRule, yearOverYear,
+  bestPace, avgPace, paceEvolutionRule, yearOverYear, distanceBands, mainSport,
 ]
 export type { Activity }

@@ -1,12 +1,14 @@
 import type { Discovery, NarrativeRole } from '../../domain/discoveries/types'
 import { formatShortRange } from '../../utils/dates'
 import { esc, fitWrapped, heuristicMeasurer, type Measurer } from '../text'
-import { FORMATS, LAYOUT, PALETTES, TYPE, FONT_STACK, type FormatId, type PaletteId } from '../tokens'
+import { FORMATS, LAYOUT, PALETTES, TYPE, FONT_STACK, autoTone, tonePalette, type FormatId, type PaletteId, type ToneId } from '../tokens'
 import { MIN_HERO, bigNumber, complementBlock, r, renderChartHero, txt, type HeroCtx } from './charts'
 
 export type SceneOptions = {
   format: FormatId
   palette: PaletteId
+  /** Bloco de cor do fundo (docs/VISUAL_SYSTEM.md §18). 'off' (padrão) mantém o fundo da paleta; 'auto' escolhe por cena. */
+  tone?: 'off' | 'auto' | ToneId
   signature?: boolean
   /** Substituições editáveis de texto (nunca de números). */
   title?: string
@@ -52,7 +54,8 @@ export function renderScene(d: Discovery, o: SceneOptions): Scene {
 
 function renderSceneOnce(d: Discovery, o: SceneOptions): Scene {
   const fmt = FORMATS[o.format]
-  const pal = PALETTES[o.palette]
+  const tone: ToneId = !o.tone || o.tone === 'off' ? 'base' : o.tone === 'auto' ? autoTone(d.id) : o.tone
+  const pal = tonePalette(PALETTES[o.palette], tone)
   const measure = o.measure ?? heuristicMeasurer
   const { width: W, height: H, safe } = fmt
   const L = safe.left, innerW = W - safe.left - safe.right

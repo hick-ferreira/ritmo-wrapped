@@ -10,8 +10,9 @@ import { qaDatasets } from '../../dev/qaFixtures'
 import { renderScene } from '../../design/scenes'
 import { FORMATS, PALETTES, PALETTE_IDS, type FormatId } from '../../design/tokens'
 import { fitWrapped, heuristicMeasurer, wrap } from '../../design/text'
+import { TONE_IDS } from '../../design/tokens'
 
-const sets = qaDatasets().map((s) => ({ s, all: evaluateAll({ activities: s.activities, year: s.year, range: s.range }) }))
+const sets = qaDatasets().map((s) => ({ s, all: evaluateAll({ activities: s.activities, year: s.year, range: s.range, scope: s.scope }) }))
 const formats = Object.keys(FORMATS) as FormatId[]
 const emoji = /\p{Extended_Pictographic}/u
 
@@ -72,7 +73,7 @@ describe('quebra de texto', () => {
 describe('cenas: todas as descobertas × formatos × paletas', () => {
   it('há descobertas suficientes nos conjuntos de QA para cobrir os gráficos', () => {
     const kinds = new Set(sets.flatMap(({ all }) => all.map((d) => d.chart?.kind ?? 'sem-grafico')))
-    for (const k of ['months', 'calendar', 'streak', 'week', 'daypart', 'milestone', 'compare', 'ring']) expect(kinds.has(k as never), k).toBe(true)
+    for (const k of ['months', 'month-dots', 'mosaic', 'unit-stacks', 'streak', 'week', 'daypart', 'milestone', 'compare', 'ring']) expect(kinds.has(k as never), k).toBe(true)
   })
 
   it('SVG com dimensão exata, sem NaN/undefined, sem emoji, sem gradiente e sem overflow', () => {
@@ -288,5 +289,88 @@ describe('melhor ritmo: duas faixas no mesmo card', () => {
       expect(sc.overflow, `${s.id}/${f}/${palette}`).toBe(false)
       for (const r of rows) for (const piece of [r.label, r.value, r.unit, r.detail]) expect(t, `${f}/${palette}: ${piece}`).toContain(piece)
     }
+  })
+})
+
+describe('direção de arte v2: blocos de cor e composições novas', () => {
+  const found = (id: string) => sets.flatMap(({ s, all }) => all.filter((d) => d.id === id).map((d) => ({ set: s.id, d })))
+
+  it('os conjuntos de QA exercitam as quatro composições novas', () => {
+    for (const id of ['year-in-numbers', 'consistency', 'distance-bands', 'main-sport']) expect(found(id).length, id).toBeGreaterThan(0)
+  })
+
+  it('formatos × paletas × tons: dimensão exata, sem valores inválidos, sem gradiente e sem overflow', () => {
+    let n = 0
+    for (const id of ['year-in-numbers', 'consistency', 'distance-bands', 'main-sport']) for (const { set, d } of found(id)) for (const format of formats) for (const palette of PALETTE_IDS) for (const tone of [...TONE_IDS, 'auto' as const]) {
+      const sc = renderScene(d, { format, palette, tone })
+      const where = `${set}/${d.id}/${format}/${palette}/${tone}`
+      expect(sc.width, where).toBe(FORMATS[format].width)
+      expect(sc.svg, where).not.toMatch(/NaN|undefined|Infinity/)
+      expect(sc.svg, where).not.toMatch(/gradient|filter=|<image/i)
+      expect(emoji.test(sc.svg), where).toBe(false)
+      expect(sc.overflow, where).toBe(false)
+      n++
+    }
+    expect(n).toBeGreaterThan(200)
+  })
+
+  it('o fundo da cena é a cor do tom pedido; sem tom, mantém o fundo da paleta; tom inexistente cai para o base', () => {
+    const d = found('year-in-numbers')[0]!.d
+    expect(renderScene(d, { format: 'feed', palette: 'noite-lima' }).svg).toContain('<rect width="1080" height="1350" fill="#0B0F0C"/>')
+    expect(renderScene(d, { format: 'feed', palette: 'noite-lima', tone: 'destaque' }).svg).toContain('<rect width="1080" height="1350" fill="#C6F432"/>')
+    expect(renderScene(d, { format: 'feed', palette: 'noite-lima', tone: 'claro' }).svg).toContain('<rect width="1080" height="1350" fill="#F1F5EF"/>')
+    expect(renderScene(d, { format: 'feed', palette: 'papel-e-tinta', tone: 'destaque' }).svg).toContain('<rect width="1080" height="1350" fill="#F4EFE6"/>')
+  })
+
+  it('mosaico: rótulos e números das fichas são os da descoberta, e a unidade da ficha principal aparece', () => {
+    for (const { d } of found('year-in-numbers')) {
+      if (d.chart?.kind !== 'mosaic') throw new Error('gráfico errado')
+      for (const format of formats) {
+        const sc = renderScene(d, { format, palette: 'noite-lima' })
+        for (const c of d.chart.cells) { expect(sc.svg).toContain(`>${c.label}<`); expect(sc.svg).toContain(`>${c.value}<`); if (c.unit) expect(sc.svg).toContain(`>${c.unit}<`) }
+      }
+    }
+  })
+
+  it('dias ativos por mês: mês fora do arquivo vira "sem dados" (nunca zero); parcial leva asterisco e uma nota por mês', () => {
+    let sawOutside = false, sawPartial = false
+    for (const { set, d } of found('consistency')) {
+      if (d.chart?.kind !== 'month-dots') throw new Error('gráfico errado')
+      const sc = renderScene(d, { format: 'story', palette: 'noite-lima' })
+      if (d.chart.months.some((m) => m.status === 'outside-coverage')) { sawOutside = true; expect(sc.svg, set).toContain('sem') }
+      for (const m of d.chart.months.filter((x) => x.partial)) {
+        sawPartial = true
+        expect(sc.svg, set).toContain(`${m.label.toUpperCase()}*`)
+        expect(sc.svg, set).toContain(`* ${m.label}: dados só ${m.partial}`)
+      }
+      for (const hi of d.chart.highlight ?? []) { const m = d.chart.months.find((x) => x.month === hi)!; expect(m.status, set).toBe('ok'); expect(m.partial, set).toBeUndefined() }
+    }
+    expect(sawOutside && sawPartial).toBe(true)
+  })
+
+  it('pilhas: a legenda diz o valor de cada tijolo quando a pilha não cabe, e todas as contagens aparecem escritas', () => {
+    for (const { set, d } of found('distance-bands')) {
+      if (d.chart?.kind !== 'unit-stacks') throw new Error('gráfico errado')
+      const max = Math.max(...d.chart.bands.map((b) => b.count))
+      const sc = renderScene(d, { format: 'story', palette: 'noite-lima' })
+      if (max > 14) expect(sc.svg, set).toMatch(/1 tijolo = \d+ (corridas|atividades)/)
+      for (const b of d.chart.bands) expect(sc.svg, set).toContain(`>${b.count}<`)
+    }
+  })
+
+  it('modalidade principal: rótulo longo ("Corrida de trilha") cabe nos três formatos', () => {
+    const { d } = found('main-sport')[0]!
+    if (d.chart?.kind !== 'daypart') throw new Error('gráfico errado')
+    expect(d.chart.labels).toContain('Corrida de trilha')
+    for (const format of formats) {
+      const sc = renderScene(d, { format, palette: 'asfalto', tone: 'claro' })
+      expect(sc.overflow).toBe(false)
+      for (const l of d.chart.labels) expect(sc.svg).toContain(`>${l}<`)
+    }
+  })
+
+  it('o tom automático é estável e a prévia continua igual à exportação (mesmo SVG)', () => {
+    const d = sets[0]!.all.find((x) => x.id === 'opening')!
+    expect(renderScene(d, { format: 'story', palette: 'mare', tone: 'auto' }).svg).toBe(renderScene(d, { format: 'story', palette: 'mare', tone: 'auto' }).svg)
   })
 })

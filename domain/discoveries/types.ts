@@ -7,6 +7,8 @@ export const ROLE_ORDER: readonly NarrativeRole[] = ['abertura', 'escala', 'ritm
 export type VisualHint =
   | 'big-number' | 'monthly-bars' | 'calendar-grid' | 'streak-strip' | 'week-profile'
   | 'hour-profile' | 'milestone-line' | 'comparison-bars' | 'progress-ring'
+  /** Direção de arte v2 (docs/VISUAL_SYSTEM.md §18). */
+  | 'mosaic' | 'month-dots' | 'unit-stacks'
 
 /** Dados do gráfico de uma cena; o desenho nunca recalcula estatísticas. */
 export type ChartData =
@@ -25,6 +27,17 @@ export type ChartData =
   | { kind: 'duo'; rows: { label: string; value: string; unit: string; detail: string }[] }
   /** Placar de encerramento: números já calculados em outras cenas, lado a lado (2 a 4 células). */
   | { kind: 'scoreboard'; cells: { value: string; unit?: string; label: string }[] }
+  /** Mosaico de fichas: a primeira ficha é a principal (maior); 3 a 5 fichas no total. Textos já calculados. */
+  | { kind: 'mosaic'; cells: { label: string; value: string; unit?: string }[] }
+  /**
+   * Dias ativos por mês, um ponto por dia do mês. `activeDays` são os dias do mês (1 a 31) com atividade.
+   * `status` 'outside-coverage' = o arquivo não cobre o mês (desenhado como "sem dados", nunca como zero).
+   * `partial`: texto curto quando o arquivo cobre só parte do mês (ex.: "até 16/12"); o mês fica fora do destaque.
+   * `highlight`: meses COMPLETOS com mais dias ativos (1 ou 2, quando empatam); vazio quando não há líder claro.
+   */
+  | { kind: 'month-dots'; months: { month: number; label: string; daysInMonth: number; activeDays: number[]; status: 'ok' | 'outside-coverage'; partial?: string }[]; highlight?: number[] }
+  /** Pilhas de quadrados por faixa. `unit` = quantas ocorrências vale cada quadrado (1 quando cabe). */
+  | { kind: 'unit-stacks'; bands: { label: string; count: number }[]; highlight: number; unitName: string }
 
 /**
  * Linha de complemento do número principal do card (uma conversão, uma equivalência ilustrativa ou uma diferença observada).

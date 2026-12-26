@@ -16,6 +16,7 @@ Prioridade do produto: **narrativa inteligente + design excepcional + exportaç�
 | 8 | Transparência: “Meu ano” e “Evolução” | Concluída (números conferidos com Python independente) — P1 |
 | 9 | Persistência e privacidade | Concluída (verificada em navegador real) — P1 |
 | 10 | Qualidade final | Concluída, com ressalvas listadas na seção da Fase 10 |
+| 13 | **Refactor visual e criatividade dos dados** | Etapas 1 a 3 concluídas (blocos de cor, 4 descobertas novas e controle no app); falta só a conferência em aparelho real e a decisão de publicar — P1 |
 | 11 | **Usabilidade no celular** | Concluída em navegador emulado, com os 10 orçamentos verificados (`docs/USABILIDADE.md` §5.1 a §5.5). Falta só a conferência em iPhone e Android reais (lista no §5.5) — P0 |
 
 Regra de escopo mantida: nada de FIT/GPX, login, backend, publicação automática ou IA antes de CSV → cálculos → descobertas → cenas → exportação estarem estáveis. Mapas dependem de GPS e ficam fora (ver `PRODUCT_SPEC.md` §4).
@@ -137,6 +138,13 @@ Incrementos, em ordem de ganho, cada um com teste de medição antes e depois:
 5. **[concluído no emulador; falta aparelho real] Verificação.** Testes de ponta a ponta com as medidas B1 a B10 em 360 × 640, 390 × 664 e 768 × 1024, nos três motores; conferência visual; teste em iPhone e Android reais.
 
 Não faz parte desta fase: mudar cálculos, descobertas, cenas ou a exportação. Regras de privacidade e de não simular publicação continuam valendo.
+
+## Fase 13 — Refactor visual e criatividade dos dados (P1, pedido do usuário)
+Origem: o usuário trouxe exemplos de retrospectivas esportivas de mercado e pediu mais variedade de layout e dados mais criativos. Decisão: inspiração só conceitual (regra 11); nada de lugares (regra 21); nada de selos sem estatística (regras 19 e 20). Detalhes e limites em `docs/VISUAL_SYSTEM.md` §18.
+1. **[concluída] Direção de arte v2 e protótipos.** Tons de fundo por paleta (`design/tokens.ts`), três composições novas (mosaico de fichas, dias ativos por mês, pilhas por faixa), seletor "Bloco de cor" na galeria de QA (`?qa=1`), `scripts/qa/run.mjs` (conferência de geometria no navegador, versionada) e testes de contraste (`tones.test.ts`). O tom é opcional e fica desligado por padrão, então não muda o app publicado.
+2. **[concluída] Descobertas novas e verificáveis** (contrato em `docs/DATA_CONTRACT.md` §13): **"O ano em fichas"** (`year-in-numbers`, mosaico que substitui as cenas avulsas de distância, tempo e subida, que viram extras), **"Dias ativos, mês a mês"** (`consistency` passa a usar a matriz de pontos no lugar do calendário anual; empate no topo é mostrado), **"Suas corridas por distância"** (`distance-bands`, só com uma modalidade) e **"Seu esporte principal"** (`main-sport`, só com 2 ou mais modalidades). Conjunto de QA multiesporte (`dev/qaFixtures.ts`, id `multi`) e testes novos em `discoveries.test.ts` e `scenes.test.ts`.
+3. **[concluída] Bloco de cor no app.** Controle "Blocos de cor" em Personalizar > Aparência: *Automático: uma cor por cena* (padrão; tabela `autoTone` em `design/tokens.ts`) ou *Sempre o fundo da paleta*. Vale para a prévia e para o PNG (mesmo SVG) e invalida a sequência já preparada. Correção achada na verificação: no Safari o Tab pula botões, então Shift+Tab escapava do painel Personalizar no celular; o foco agora volta sozinho para dentro (`keepFocusInside`). Teste e2e novo para o controle.
+4. **Verificação:** geometria no navegador, e2e nos três motores, inspeção visual dos PNGs e as medições de `docs/USABILIDADE.md` (orçamentos B1 a B10) sem regressão.
 
 ## Decisões pendentes (recomendação entre parênteses)
 - **UX1 — Personalização:** painel que sobe de baixo. *Decidido pelo usuário (recomendação aprovada).* Implementado no incremento 2 (diálogo acessível, foco preso, fundo inerte).

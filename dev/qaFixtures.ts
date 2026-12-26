@@ -7,12 +7,12 @@ import type { Activity } from '../domain/activities/types'
 import { addDays, weekdayIndex } from '../utils/dates'
 
 let seq = 0
-type Spec = { km: number; timer: number; pace?: number; up?: number; hour?: string; indoor?: boolean }
+type Spec = { km: number; timer: number; pace?: number; up?: number; hour?: string; indoor?: boolean; type?: Activity['normalizedType'] }
 
 function mk(date: string, s: Spec): Activity {
   seq++
   return {
-    id: `qa-${seq}`, source: 'garmin-csv', normalizedType: 'run', startDate: `${date}T${s.hour ?? '07:00:00'}`,
+    id: `qa-${seq}`, source: 'garmin-csv', normalizedType: s.type ?? 'run', startDate: `${date}T${s.hour ?? '07:00:00'}`,
     distanceMeters: s.km * 1000, timerTimeSeconds: s.timer, averagePaceSecondsPerKm: s.pace, elevationGainMeters: s.up,
     indoor: s.indoor, availableMetrics: ['distance'], warnings: [], rawRowIndex: seq,
   }
@@ -29,10 +29,10 @@ function schedule(from: string, to: string, plan: Record<number, Spec | ((d: str
   return out
 }
 
-export type QaDataset = { id: string; label: string; year: number; activities: Activity[]; range: { firstDate: string; lastDate: string } }
-const ds = (id: string, label: string, year: number, activities: Activity[]): QaDataset => {
+export type QaDataset = { id: string; label: string; year: number; activities: Activity[]; range: { firstDate: string; lastDate: string }; scope?: 'all' }
+const ds = (id: string, label: string, year: number, activities: Activity[], scope?: 'all'): QaDataset => {
   const sorted = [...activities].sort((a, b) => a.startDate.localeCompare(b.startDate))
-  return { id, label, year, activities: sorted, range: { firstDate: sorted[0]!.startDate, lastDate: sorted.at(-1)!.startDate } }
+  return { id, label, year, activities: sorted, range: { firstDate: sorted[0]!.startDate, lastDate: sorted.at(-1)!.startDate }, ...(scope ? { scope } : {}) }
 }
 
 export function qaDatasets(): QaDataset[] {
@@ -54,12 +54,20 @@ export function qaDatasets(): QaDataset[] {
   const curtas = schedule('2025-03-03', '2025-05-30', { 0: { km: 1.2, timer: 560, pace: 467 }, 2: { km: 0.9, timer: 430, pace: 478 }, 4: { km: 1.05, timer: 500, pace: 476 } })
   const poucas = [mk('2025-04-02', { km: 5.2, timer: 1800 }), mk('2025-04-09', { km: 6, timer: 2050 }), mk('2025-04-16', { km: 6.4, timer: 2200 }), mk('2025-04-23', { km: 7, timer: 2400 })]
   const parcial = schedule('2026-02-01', '2026-06-30', { 1: { km: 7, timer: 2500, pace: 357 }, 4: { km: 9, timer: 3150, pace: 350 }, 5: { km: 12, timer: 4300, pace: 358 } }, (d) => d >= '2026-04-01' && d <= '2026-04-30')
+  // Multiesporte: corrida, trilha e ciclismo no mesmo ano (recorte "todas as modalidades").
+  const multi = [
+    ...schedule('2025-03-01', '2025-09-30', { 1: { km: 8, timer: 2800, pace: 350 }, 3: { km: 10, timer: 3300, pace: 330 } }),
+    ...schedule('2025-03-01', '2025-09-30', { 5: { km: 35, timer: 5400, type: 'ride' } }),
+    ...schedule('2025-04-01', '2025-08-31', { 6: { km: 12, timer: 4600, type: 'trail_run' } }),
+    ...schedule('2025-05-01', '2025-07-31', { 2: { km: 4, timer: 2900, type: 'walk' } }),
+  ]
   return [
     ds('rica', 'Ano rico (2025 com 2024 comparável)', 2025, rich),
     ds('ultra', 'Extremo alto (7 corridas por semana, 20,37 km)', 2025, ultra),
     ds('curtas', 'Extremo baixo (corridas de ~1 km)', 2025, curtas),
     ds('poucas', 'Poucas corridas (4)', 2025, poucas),
     ds('parcial', 'Ano parcial com mês vazio', 2026, parcial),
+    ds('multi', 'Multiesporte (corrida, trilha, ciclismo e caminhada)', 2025, multi, 'all'),
   ]
 }
 

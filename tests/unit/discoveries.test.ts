@@ -34,10 +34,13 @@ describe('conjunto de referência (cálculo à mão)', () => {
   const get = (id: string) => r.sequence.find((d) => d.id === id)
   it('52 terças + 52 quintas + 52 domingos = 156 atividades e 1.768 km', () => {
     expect(REF).toHaveLength(156)
-    const total = get('total-distance')!
+    // O mosaico "O ano em fichas" carrega o total; a cena avulsa de distância fica disponível entre as extras.
+    const total = get('year-in-numbers')!
     expect(total.rawValue).toBe(1_768_000) // 52 × (8 + 10 + 16) = 1768 km
     expect(total.headline).toEqual({ value: '1.768', unit: 'km' })
     expect(total.evidence).toMatchObject({ activitiesUsed: 156, activitiesExcluded: 0 })
+    const alone = r.extras.map((e) => e.discovery).find((d) => d.id === 'total-distance')!
+    expect(alone.rawValue).toBe(1_768_000)
   })
   it('sequência de semanas: 53 (a semana de 30/12/2024 tem a quinta 02/01 e o domingo 05/01)', () => {
     const w = get('week-streak')!
@@ -190,8 +193,8 @@ describe('perfis de histórico', () => {
     const a = [
       ...schedule('2025-01-01', '2025-03-31', { 1: { km: 10, timer: 3300 }, 4: { km: 8, timer: 2640, indoor: true } }),
     ]
-    const withI = run(a, 2025).sequence.find((d) => d.id === 'total-distance')!
-    const noI = run(a, 2025, { includeIndoor: false }).sequence.find((d) => d.id === 'total-distance')!
+    const withI = run(a, 2025).sequence.find((d) => d.id === 'year-in-numbers')!
+    const noI = run(a, 2025, { includeIndoor: false }).sequence.find((d) => d.id === 'year-in-numbers')!
     expect(withI.rawValue).toBeGreaterThan(noI.rawValue as number)
     expect(withI.limitations.join(' ')).toContain('esteira')
     expect(noI.limitations.join(' ')).not.toContain('esteira')
@@ -678,5 +681,208 @@ describe('rodapé das métricas que nunca usam esteira', () => {
     const none = withTreadmill.filter((a) => !a.indoor)
     const r = evaluateAll({ activities: none, year: 2025, range: range(none) })
     expect(r.find((d) => d.id === 'best-pace')!.evidence.indoor).toBe('nenhuma')
+  })
+})
+
+
+// ---------- Fase 13, etapa 2: descobertas novas (docs/VISUAL_SYSTEM.md §18, docs/DATA_CONTRACT.md §13) ----------
+describe('O ano em fichas (mosaico)', () => {
+  const all = (a: Activity[], extra: object = {}) => evaluateAll({ activities: a, year: 2025, range: range(a), ...extra })
+  const mosaic = (a: Activity[], extra: object = {}) => all(a, extra).find((d) => d.id === 'year-in-numbers')
+
+  it('usa os mesmos números das cenas avulsas: distância, dias ativos, tempo e subida (calculados à mão)', () => {
+    const d = mosaic(REF)!
+    if (d.chart?.kind !== 'mosaic') throw new Error('gráfico errado')
+    expect(d.chart.cells.map((c) => c.label)).toEqual(['DISTÂNCIA TOTAL', 'DIAS ATIVOS', 'TEMPO TOTAL', 'SUBIDA TOTAL'])
+    expect(d.chart.cells.map((c) => c.value)).toEqual(['1.768', '156', '172,5', '14.560']) // 52×34 km · 156 dias · 52×11.940 s = 620.880 s · 52×280 m
+    expect(d.chart.cells.map((c) => c.unit)).toEqual(['km', undefined, 'h', 'm'])
+    const time = all(REF).find((x) => x.id === 'time-total')!
+    expect(`${d.chart.cells[2]!.value} h`).toBe(`${time.headline.value} h`)
+    const up = all(REF).find((x) => x.id === 'elevation-total')!
+    expect(d.chart.cells[3]!.value).toBe(up.headline.value)
+  })
+
+  it('substitui as cenas avulsas de distância, tempo e subida, que seguem disponíveis como extras (sem repetir números)', () => {
+    const r = run(REF, 2025)
+    expect(ids(r)).toContain('year-in-numbers')
+    for (const id of ['total-distance', 'time-total', 'elevation-total']) {
+      expect(ids(r), id).not.toContain(id)
+      expect(r.extras.map((e) => e.discovery.id), id).toContain(id)
+      expect(r.extras.find((e) => e.discovery.id === id)!.reason).toContain('O ano em fichas')
+    }
+  })
+
+  it('sem tempo ou sem subida, a ficha não existe (nunca vira zero); com menos de 3 totais, volta a cena avulsa de distância', () => {
+    const noUp = REF.map((a) => ({ ...a, elevationGainMeters: undefined }))
+    const d = mosaic(noUp)!
+    if (d.chart?.kind !== 'mosaic') throw new Error('gráfico errado')
+    expect(d.chart.cells.map((c) => c.label)).toEqual(['DISTÂNCIA TOTAL', 'DIAS ATIVOS', 'TEMPO TOTAL'])
+    const few = schedule('2025-03-03', '2025-03-09', { 1: { km: 5, timer: 1800 }, 3: { km: 6, timer: 2000 } }) // 2 atividades
+    expect(mosaic(few)).toBeUndefined()
+    const r = run(few, 2025)
+    expect(reasonOf(r, 'year-in-numbers')).toContain('menos de 3 totais')
+    expect(ids(r)).toContain('total-distance')
+  })
+
+  it('o mosaico mantém o complemento ilustrativo de maratonas, rotulado', () => {
+    const d = mosaic(REF)!
+    expect(d.complement).toMatchObject({ key: 'distance-eq', tag: 'ILUSTRATIVO' })
+    expect(d.limitations.join(' ')).toContain('maratona = 42,195 km')
+  })
+})
+
+describe('Dias ativos, mês a mês (consistência)', () => {
+  const cons = (a: Activity[], extra: object = {}) => evaluateAll({ activities: a, year: 2025, range: range(a), ...extra }).find((d) => d.id === 'consistency')
+  it('sem o intervalo do arquivo, o período vai da 1ª à última atividade: janeiro e dezembro aparecem como parciais', () => {
+    const d = cons(REF)!
+    if (d.chart?.kind !== 'month-dots') throw new Error('gráfico errado')
+    expect([d.chart.months[0]!.partial, d.chart.months[11]!.partial]).toEqual(['a partir de 02/01', 'até 30/12'])
+  })
+
+  it('um ponto por dia: janeiro de 2025 tem 13 dias ativos (4 terças, 5 quintas e 4 domingos) e a soma dos meses fecha com o total', () => {
+    // O arquivo cobre o ano inteiro (sem isso, janeiro e dezembro seriam parciais: a 1ª atividade é 02/01 e a última 30/12).
+    const d = cons(REF, { range: { firstDate: '2025-01-01T00:00:00', lastDate: '2025-12-31T23:00:00' } })!
+    if (d.chart?.kind !== 'month-dots') throw new Error('gráfico errado')
+    expect(d.chart.months).toHaveLength(12)
+    expect(d.chart.months[0]!.activeDays).toEqual([2, 5, 7, 9, 12, 14, 16, 19, 21, 23, 26, 28, 30])
+    expect(d.chart.months.reduce((s, m) => s + m.activeDays.length, 0)).toBe(156)
+    expect(d.rawValue).toBe(156)
+    expect(d.chart.months.every((m) => m.status === 'ok' && !m.partial)).toBe(true)
+    expect(d.cardText).toContain('156 dias com atividade')
+  })
+
+  it('arquivo que começa em 10/03 e termina em 24/12: janeiro e fevereiro são "sem dados", março e dezembro são parciais e nunca destacados', () => {
+    const acts = REF.filter((a) => a.startDate >= '2025-03-10T00:00:00' && a.startDate <= '2025-12-24T23:59:59')
+    const d = evaluateAll({ activities: acts, year: 2025, range: { firstDate: '2025-03-10T07:00:00', lastDate: '2025-12-24T07:00:00' } }).find((x) => x.id === 'consistency')!
+    if (d.chart?.kind !== 'month-dots') throw new Error('gráfico errado')
+    expect(d.chart.months.slice(0, 2).map((m) => [m.status, m.activeDays.length])).toEqual([['outside-coverage', 0], ['outside-coverage', 0]])
+    expect(d.chart.months[2]!.partial).toBe('a partir de 10/03')
+    expect(d.chart.months[11]!.partial).toBe('até 24/12')
+    expect(d.chart.highlight).toBeDefined()
+    for (const m of d.chart.highlight!) expect([3, 12]).not.toContain(m)
+    expect(d.limitations.join(' ')).toContain('"sem dados", não como zero')
+    expect(d.limitations.join(' ')).toContain('mês parcial')
+  })
+
+  it('mês coberto pelo arquivo e sem atividade é zero verdadeiro (status ok), diferente de mês fora do arquivo', () => {
+    const acts = [...schedule('2025-01-01', '2025-01-31', { 1: { km: 5, timer: 1800 }, 3: { km: 5, timer: 1800 } }), ...schedule('2025-03-01', '2025-03-31', { 1: { km: 5, timer: 1800 }, 3: { km: 5, timer: 1800 } })]
+    const d = cons(acts)!
+    if (d.chart?.kind !== 'month-dots') throw new Error('gráfico errado')
+    expect(d.chart.months[1]).toMatchObject({ status: 'ok', activeDays: [] }) // fevereiro: dentro do arquivo, sem treino
+    expect(d.chart.months[3]!.status).toBe('outside-coverage') // abril: fora
+  })
+
+  it('empate no topo: os dois meses são destacados e a frase diz que empataram (nunca escolhe um em silêncio)', () => {
+    // Janeiro e março com os mesmos 8 dias ativos; fevereiro com 4.
+    const mk = (m: string, days: number[]) => days.map((d) => act({ date: `2025-${m}-${String(d).padStart(2, '0')}T07:00:00`, km: 6, timer: 2000 }))
+    const acts = [...mk('01', [2, 4, 6, 8, 10, 12, 14, 16]), ...mk('02', [3, 6, 9, 12]), ...mk('03', [1, 3, 5, 7, 9, 11, 13, 15])]
+    const d = cons(acts, { range: { firstDate: '2025-01-01T00:00:00', lastDate: '2025-03-31T23:00:00' } })!
+    if (d.chart?.kind !== 'month-dots') throw new Error('gráfico errado')
+    expect(d.chart.highlight).toEqual([1, 3])
+    expect(d.cardText).toContain('Mais dias ativos: janeiro e março, com 8 cada.')
+  })
+
+  it('três ou mais meses empatados no topo: sem líder claro, sem destaque e sem frase de "mais dias"', () => {
+    const mk = (m: string) => [2, 4, 6, 8, 10].map((d) => act({ date: `2025-${m}-${String(d).padStart(2, '0')}T07:00:00`, km: 6, timer: 2000 }))
+    const acts = [...mk('01'), ...mk('02'), ...mk('03'), ...[3, 9].map((d) => act({ date: `2025-04-0${d}T07:00:00`, km: 6, timer: 2000 }))]
+    const d = cons(acts, { range: { firstDate: '2025-01-01T00:00:00', lastDate: '2025-04-30T23:00:00' } })!
+    if (d.chart?.kind !== 'month-dots') throw new Error('gráfico errado')
+    expect(d.chart.highlight).toBeUndefined()
+    expect(d.cardText).not.toContain('Mais dias ativos')
+  })
+
+  it('sem destaque quando só há um mês completo', () => {
+    const acts = schedule('2025-03-01', '2025-03-31', { 1: { km: 5, timer: 1800 }, 3: { km: 5, timer: 1800 }, 6: { km: 8, timer: 2400 } })
+    const d = cons(acts)!
+    if (d.chart?.kind !== 'month-dots') throw new Error('gráfico errado')
+    expect(d.chart.highlight).toBeUndefined()
+  })
+})
+
+describe('Suas corridas por distância (faixas)', () => {
+  const day = (i: number) => `2025-${String(1 + Math.floor(i / 28)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}T07:00:00`
+  const sessions = (kms: number[]) => kms.map((km, i) => act({ date: day(i), km, timer: Math.round(km * 360) }))
+  const bands = (a: Activity[]) => evaluateAll({ activities: a, year: 2025, range: range(a) }).find((d) => d.id === 'distance-bands')
+
+  it('conta por faixa com as fronteiras certas: 5,0 km é "5–10", 10,0 é "10–15", 21,0 é "21+" e 4,99 é "< 5" (calculado à mão)', () => {
+    const kms = [4.99, 4.99, 4.99, 5, 5, 9.99, 9.99, 9.99, 9.99, 9.99, 9.99, 10, 15, 15, 15, 21, 21, 25, 25, 25]
+    const d = bands(sessions(kms))!
+    if (d.chart?.kind !== 'unit-stacks') throw new Error('gráfico errado')
+    expect(d.chart.bands).toEqual([{ label: '< 5', count: 3 }, { label: '5–10', count: 8 }, { label: '10–15', count: 1 }, { label: '15–21', count: 3 }, { label: '21+', count: 5 }])
+    expect(d.chart.bands.reduce((s, b) => s + b.count, 0)).toBe(kms.length)
+    expect(d.chart.highlight).toBe(1)
+    expect(d.headline).toEqual({ value: '5–10', unit: 'km é a faixa mais comum' })
+    expect(d.rawValue).toBe(8)
+    expect(d.explanation).toContain('8 de 20 corridas (40%)')
+  })
+
+  it('corridas do mesmo dia somam e contam como uma (3 km + 4 km = uma corrida de 7 km)', () => {
+    const base = sessions([5, 5, 6, 6, 8, 12, 12, 16, 22])
+    const split = [act({ date: '2025-06-01T07:00:00', km: 3, timer: 1100 }), act({ date: '2025-06-01T18:00:00', km: 4, timer: 1400 })]
+    const d = bands([...base, ...split])!
+    if (d.chart?.kind !== 'unit-stacks') throw new Error('gráfico errado')
+    expect(d.chart.bands.reduce((s, b) => s + b.count, 0)).toBe(10) // 9 + 1 (e não 11)
+    expect(d.chart.bands[1]!.count).toBe(6) // 5, 5, 6, 6, 8 e o dia de 7 km (3 + 4)
+    expect(d.limitations.join(' ')).toContain('contam como uma')
+  })
+
+  it('dados mínimos: menos de 10 corridas, uma só faixa ou mais de 85% numa faixa não geram a cena', () => {
+    const r = (a: Activity[]) => selectDiscoveries({ activities: a, year: 2025, range: range(a), maxCore: 20 })
+    expect(reasonOf(r(sessions([5, 6, 7, 8, 12, 13, 14, 20, 22])), 'distance-bands')).toContain('mínimo 10')
+    expect(reasonOf(r(sessions(Array(12).fill(8))), 'distance-bands')).toContain('só faixa')
+    expect(reasonOf(r(sessions([...Array(18).fill(8), 3, 12])), 'distance-bands')).toContain('85%')
+    expect(bands(sessions([...Array(14).fill(8), 3, 12, 12, 3]))).toBeDefined()
+  })
+
+  it('recorte com mais de uma modalidade não gera faixas (35 km de bicicleta não é uma "corrida longa")', () => {
+    const a = [...sessions([5, 5, 6, 6, 8, 12, 12, 16, 22, 30]), ...Array.from({ length: 4 }, (_, i) => act({ date: `2025-09-0${i + 1}T07:00:00`, type: 'ride', km: 35, timer: 5400 }))]
+    expect(evaluateAll({ activities: a, year: 2025, range: range(a), scope: 'all' }).find((d) => d.id === 'distance-bands')).toBeUndefined()
+    const r = selectDiscoveries({ activities: a, year: 2025, range: range(a), scope: 'all', maxCore: 20 })
+    expect(reasonOf(r, 'distance-bands')).toContain('mistura modalidades')
+    // Só corrida (padrão): a mesma pessoa continua vendo as faixas das corridas.
+    expect(evaluateAll({ activities: a, year: 2025, range: range(a) }).find((d) => d.id === 'distance-bands')).toBeDefined()
+  })
+
+  it('atividades sem distância nunca entram nas faixas', () => {
+    const d = bands([...sessions([5, 5, 6, 6, 8, 12, 12, 16, 22, 30]), ...Array.from({ length: 3 }, (_, i) => act({ date: `2025-09-0${i + 1}T07:00:00`, timer: 1800 }))])!
+    if (d.chart?.kind !== 'unit-stacks') throw new Error('gráfico errado')
+    expect(d.chart.bands.reduce((s, b) => s + b.count, 0)).toBe(10)
+  })
+})
+
+describe('Seu esporte principal (modalidades)', () => {
+  const mk = (type: 'run' | 'ride' | 'walk', n: number, from = 0) => Array.from({ length: n }, (_, i) => act({ date: `2025-04-${String(1 + from + i).padStart(2, '0')}T07:00:00`, type, km: 8, timer: 2400 }))
+  const sport = (a: Activity[], scope: 'all' | 'running' = 'all') => evaluateAll({ activities: a, year: 2025, range: range(a), scope }).find((d) => d.id === 'main-sport')
+
+  it('mais de uma modalidade: conta dias com atividade em cada uma, com a principal em destaque', () => {
+    const d = sport([...mk('run', 12), ...mk('ride', 8, 12)])!
+    if (d.chart?.kind !== 'daypart') throw new Error('gráfico errado')
+    expect(d.chart.labels).toEqual(['Corrida', 'Ciclismo'])
+    expect(d.chart.counts).toEqual([12, 8])
+    expect(d.chart.highlight).toBe(0)
+    expect(d.headline.value).toBe('Corrida')
+    expect(d.explanation).toContain('12 dos 20 dias com atividade (60%)')
+    expect(d.evidence.scope).toBe('Todas as modalidades (total multiesportivo)')
+    expect(d.limitations.join(' ')).toContain('não distância nem tempo')
+  })
+
+  it('um dia com duas modalidades conta em cada uma; o aviso diz que as barras não somam os dias', () => {
+    const d = sport([...mk('run', 5), ...mk('ride', 5)])! // os mesmos 5 dias
+    if (d.chart?.kind !== 'daypart') throw new Error('gráfico errado')
+    expect(d.chart.counts).toEqual([5, 5])
+    expect(d.explanation).toContain('5 dos 5 dias')
+    expect(d.limitations.join(' ')).toContain('não somam o total de dias ativos')
+  })
+
+  it('só existe com 2 ou mais modalidades de verdade: uma só, ou menos de 3 dias na segunda, não geram a cena', () => {
+    expect(sport(mk('run', 12), 'running')).toBeUndefined()
+    const r = (a: Activity[]) => selectDiscoveries({ activities: a, year: 2025, range: range(a), scope: 'all', maxCore: 20 })
+    expect(reasonOf(r(mk('run', 12)), 'main-sport')).toContain('uma só modalidade')
+    expect(reasonOf(r([...mk('run', 12), ...mk('walk', 2, 12)]), 'main-sport')).toContain('menos de 3 dias')
+  })
+
+  it('o recorte padrão (só corrida) nunca mostra modalidade de outro esporte', () => {
+    const a = [...mk('run', 12), ...mk('ride', 8, 12)]
+    expect(ids(selectDiscoveries({ activities: a, year: 2025, range: range(a), maxCore: 20 }))).not.toContain('main-sport')
   })
 })

@@ -14,6 +14,8 @@ export function useStory(source: () => Source | undefined) {
   const palette = ref<PaletteId>('noite-lima')
   const format = ref<FormatId>('story')
   const signature = ref(true)
+  /** 'auto': cada cena usa o bloco de cor da sua família; 'off': sempre o fundo da paleta. */
+  const tone = ref<'auto' | 'off'>('auto')
   const index = ref(0)
   const plan = ref<StoryPlan>(createPlan([]))
 
@@ -47,7 +49,7 @@ export function useStory(source: () => Source | undefined) {
   }
 
   return reactive({
-    year, includeIndoor, palette, format, signature, index, plan, years, result, visible, removed, current, extraReason,
+    year, includeIndoor, palette, format, signature, tone, index, plan, years, result, visible, removed, current, extraReason,
     go, next, prev,
     remove: (id: string) => { const cur = current.value?.id; apply(removeScene(plan.value, id), cur === id ? undefined : cur) },
     restore: (id: string) => apply(restoreScene(plan.value, id), id),
