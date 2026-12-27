@@ -9,7 +9,7 @@ import { evaluateAll } from '../../domain/discoveries'
 import { qaDatasets } from '../../dev/qaFixtures'
 import { formatDayMonth } from '../../utils/dates'
 import { renderScene } from '../../design/scenes'
-import { PHOTO_SCENES, isUsablePhoto, photoLayout } from '../../design/scenes/photo'
+import { isUsablePhoto, photoLayout } from '../../design/scenes/photo'
 import { FORMATS, PALETTES, PALETTE_IDS, type FormatId } from '../../design/tokens'
 import { fitWrapped, heuristicMeasurer, wrap } from '../../design/text'
 import { TONE_IDS } from '../../design/tokens'
@@ -295,7 +295,7 @@ describe('melhor ritmo: duas faixas no mesmo card', () => {
 })
 
 /** Composições novas: direção de arte v2 e histórias de relações. */
-const NEW_IDS = ['year-in-numbers', 'consistency', 'main-sport', 'twin-runs', 'count-ruler', 'long-run-weekday', 'day-period-pace', 'clock-edges', 'distance-pace-scatter']
+const NEW_IDS = ['year-in-numbers', 'consistency', 'main-sport', 'twin-runs', 'count-ruler', 'long-run-weekday', 'day-period-pace', 'clock-edges', 'distance-pace-scatter', 'busy-day', 'year-bookends', 'holidays', 'steps-estimate', 'split-days']
 describe('direção de arte v2: blocos de cor e composições novas', () => {
   const found = (id: string) => sets.flatMap(({ s, all }) => all.filter((d) => d.id === id).map((d) => ({ set: s.id, d })))
 
@@ -438,16 +438,15 @@ describe('foto do usuário nos cards', () => {
     expect(isUsablePhoto(undefined)).toBe(false)
   })
 
-  it('cenas de número grande mostram a foto dentro das margens, sem estourar o layout (o placar do encerramento só comporta foto no Stories)', () => {
-    for (const id of ['opening', 'closing', 'longest-run']) {
-      const d = pick(id)
-      if (!d) continue
-      for (const f of ['story', 'feed'] as const) {
-        if (id === 'closing' && f !== 'story') continue
+  it('toda cena mostra a foto no Stories, dentro das margens e sem estourar o layout; nos outros formatos ela entra quando cabe', () => {
+    let feedShown = 0, feedTotal = 0
+    for (const d of all) {
+      for (const f of ['story', 'feed', 'square'] as const) {
         const s = renderScene(d, { format: f, palette: 'noite-lima', tone: 'auto', photo })
-        expect(s.photoShown, `${id} ${f}`).toBe(true)
-        expect(s.overflow, `${id} ${f}`).toBe(false)
-        expect(s.svg).toContain('<image')
+        expect(s.overflow, `${d.id} ${f}`).toBe(false)
+        if (f === 'story') expect(s.photoShown, `${d.id} story`).toBe(true)
+        if (f === 'feed') { feedTotal++; if (s.photoShown) feedShown++ }
+        if (!s.photoShown) { expect(s.svg).not.toContain('<image'); continue }
         expect(s.svg).toContain('clip-path="url(#foto)"')
         const m = s.svg.match(/<clipPath id="foto"><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/)!
         const [x, y, w, h] = m.slice(1).map(Number)
@@ -459,19 +458,46 @@ describe('foto do usuário nos cards', () => {
         expect(s.alt).toContain('foto escolhida por você')
       }
     }
+    expect(feedShown / feedTotal).toBeGreaterThan(0.5) // a maioria das cenas também comporta foto no feed
   })
 
-  it('sem foto, ou em cena sem lugar para ela, o desenho não muda e a foto não é mencionada', () => {
+  it('sem foto, ou com foto inválida, o desenho não muda e a foto não é mencionada', () => {
     const d = pick('opening')!
     const sem = renderScene(d, { format: 'story', palette: 'noite-lima', tone: 'auto' })
     expect(sem.photoShown).toBe(false)
     expect(sem.svg).not.toContain('<image')
-    const outra = all.find((x) => !PHOTO_SCENES.has(x.id))!
-    const s = renderScene(outra, { format: 'story', palette: 'noite-lima', tone: 'auto', photo })
-    expect(s.photoShown).toBe(false)
-    expect(s.svg).not.toContain('<image')
     const ruim = renderScene(d, { format: 'story', palette: 'noite-lima', tone: 'auto', photo: { ...photo, dataUrl: 'javascript:alert(1)' } })
     expect(ruim.photoShown).toBe(false)
     expect(ruim.svg).not.toContain('javascript')
+  })
+})
+
+describe('movimento da prévia (docs/VISUAL_SYSTEM.md §20)', () => {
+  const all = sets.flatMap((x) => x.all)
+  it('sem movimento (padrão, usado na exportação) o SVG não traz animação nem marcador de contagem', () => {
+    for (const d of all) {
+      const s = renderScene(d, { format: 'story', palette: 'noite-lima', tone: 'auto' })
+      expect(s.svg, d.id).not.toContain('@keyframes')
+      expect(s.svg, d.id).not.toContain('class="m ')
+      expect(s.svg, d.id).not.toContain('data-count')
+    }
+  })
+  it('com movimento a cena ganha as animações e o quadro final continua com os mesmos textos e a mesma geometria', () => {
+    for (const d of all) {
+      const quieto = renderScene(d, { format: 'story', palette: 'noite-lima', tone: 'auto' })
+      const animado = renderScene(d, { format: 'story', palette: 'noite-lima', tone: 'auto', motion: true })
+      expect(animado.overflow, d.id).toBe(quieto.overflow)
+      expect(animado.svg, d.id).toContain('@keyframes rw-up')
+      expect(animado.svg, d.id).toContain('prefers-reduced-motion')
+      // Tirando as envolturas e o marcador de contagem, é o mesmo desenho do PNG.
+      const limpo = animado.svg.replace(/<style>@keyframes[^<]*<\/style>/, '').replace(/<g class="m [^"]*" style="--d:\d+ms">/g, '').replace(/ data-count="1"/g, '')
+      const semG = (t: string) => t.replace(/<\/g>/g, '')
+      expect(semG(limpo).length, d.id).toBeLessThanOrEqual(semG(quieto.svg).length + 0)
+      expect(semG(limpo).replace(/<\/g>/g, ''), d.id).toBe(semG(quieto.svg))
+    }
+  })
+  it('números grandes levam o marcador de contagem só na prévia animada', () => {
+    const d = all.find((x) => x.id === 'steps-estimate')!
+    expect(renderScene(d, { format: 'story', palette: 'noite-lima', motion: true }).svg).toContain('data-count="1"')
   })
 })

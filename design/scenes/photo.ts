@@ -5,8 +5,8 @@
  */
 import { RADIUS } from '../tokens'
 
-/** Cenas com lugar para foto: as de número grande (e o placar de encerramento). */
-export const PHOTO_SCENES: ReadonlySet<string> = new Set(['opening', 'closing', 'longest-run', 'biggest-day', 'biggest-week', 'first-long-run', 'total-distance'])
+/** Altura mínima da foto quando a cena também tem gráfico: o layout reduz os textos para reservá-la e, se não couber, omite a foto. */
+export const PHOTO_MIN_H = 240
 
 export type ScenePhoto = {
   /** Sempre "data:image/jpeg;base64,…" gerado por `preparePhoto` (reencodado, sem metadados). */

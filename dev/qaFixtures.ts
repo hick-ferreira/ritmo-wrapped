@@ -7,13 +7,13 @@ import type { Activity } from '../domain/activities/types'
 import { addDays, weekdayIndex } from '../utils/dates'
 
 let seq = 0
-type Spec = { km: number; timer: number; pace?: number; up?: number; hour?: string; indoor?: boolean; type?: Activity['normalizedType'] }
+type Spec = { km: number; timer: number; pace?: number; up?: number; hour?: string; indoor?: boolean; cad?: number; type?: Activity['normalizedType'] }
 
 function mk(date: string, s: Spec): Activity {
   seq++
   return {
     id: `qa-${seq}`, source: 'garmin-csv', normalizedType: s.type ?? 'run', startDate: `${date}T${s.hour ?? '07:00:00'}`,
-    distanceMeters: s.km * 1000, timerTimeSeconds: s.timer, averagePaceSecondsPerKm: s.pace, elevationGainMeters: s.up,
+    distanceMeters: s.km * 1000, timerTimeSeconds: s.timer, averagePaceSecondsPerKm: s.pace, elevationGainMeters: s.up, averageCadenceSpm: s.cad,
     indoor: s.indoor, availableMetrics: ['distance'], warnings: [], rawRowIndex: seq,
   }
 }
@@ -68,6 +68,15 @@ export function qaDatasets(): QaDataset[] {
     3: (d) => ({ km: km(7, d), timer: Math.round(km(7, d) * 372), pace: 372, hour: '20:30:00', up: 70 }),
     5: (d) => ({ km: km(11, d), timer: Math.round(km(11, d) * 335), pace: 335, hour: '07:00:00', up: 120 }),
   })
+  // Histórias humanas: começa em 1º de janeiro às 04:49, tem feriados, um sábado em 3 partes, terças com 2 gravações e cadência.
+  const humano = [
+    mk('2025-01-01', { km: 10, timer: 3600, pace: 360, hour: '04:49:00', cad: 160 }),
+    ...schedule('2025-01-02', '2025-11-30', { 1: { km: 6, timer: 2200, pace: 366, hour: '06:10:00', cad: 168 }, 3: { km: 8, timer: 2900, pace: 362, hour: '19:00:00', cad: 166 } }),
+    ...schedule('2025-02-04', '2025-06-30', { 1: { km: 2, timer: 800, pace: 400, hour: '18:00:00', cad: 170 } }),
+    mk('2025-04-21', { km: 13, timer: 4300, pace: 331, hour: '08:00:00', cad: 164 }), mk('2025-05-01', { km: 5, timer: 1800, pace: 360, hour: '09:00:00', cad: 165 }),
+    mk('2025-09-07', { km: 7, timer: 2500, pace: 357, hour: '08:30:00', cad: 166 }), mk('2025-11-15', { km: 9, timer: 3100, pace: 344, hour: '07:30:00', cad: 167 }),
+    mk('2025-10-18', { km: 2.5, timer: 900, pace: 360, hour: '06:46:00', cad: 165 }), mk('2025-10-18', { km: 16, timer: 5400, pace: 337, hour: '07:03:00', cad: 166 }), mk('2025-10-18', { km: 10, timer: 3500, pace: 350, hour: '08:41:00', cad: 166 }),
+  ]
   return [
     ds('rica', 'Ano rico (2025 com 2024 comparável)', 2025, rich),
     ds('ultra', 'Extremo alto (7 corridas por semana, 20,37 km)', 2025, ultra),
@@ -75,6 +84,7 @@ export function qaDatasets(): QaDataset[] {
     ds('poucas', 'Poucas corridas (4)', 2025, poucas),
     ds('parcial', 'Ano parcial com mês vazio', 2026, parcial),
     ds('ritmos', 'Relações (manhã, noite e longão de sábado)', 2025, ritmos),
+    ds('humano', 'Histórias humanas (feriados, sábado em partes, 04:49)', 2025, humano),
     ds('multi', 'Multiesporte (corrida, trilha, ciclismo e caminhada)', 2025, multi, 'all'),
   ]
 }

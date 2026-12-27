@@ -117,7 +117,7 @@ const AUTO_TONE: Record<string, ToneId> = {
   'total-distance': 'claro', 'monthly-rhythm': 'base', consistency: 'claro', 'longest-run': 'destaque',
   'best-pace': 'claro', equivalence: 'base', 'time-total': 'claro', 'elevation-total': 'base',
   // Histórias de relações: o par de corridas é a cena mais compartilhável (destaque); a régua e a nuvem de pontos leem melhor no claro.
-  'twin-runs': 'destaque', 'count-ruler': 'claro', 'distance-pace-scatter': 'claro',
+  'twin-runs': 'destaque', 'count-ruler': 'claro', 'distance-pace-scatter': 'claro', 'busy-day': 'claro', 'year-bookends': 'destaque', holidays: 'claro', 'steps-estimate': 'destaque', 'split-days': 'claro',
 }
 export function autoTone(sceneId: string): ToneId {
   return AUTO_TONE[sceneId] ?? 'base'

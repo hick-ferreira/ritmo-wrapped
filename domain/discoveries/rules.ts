@@ -727,7 +727,7 @@ const twinRuns: Rule = {
     return make(ctx, {
       id: 'twin-runs', role: 'descoberta', family: 'twins', title: same ? 'Duas corridas iguais' : 'Duas corridas quase iguais',
       headline: { value: formatInteger(gap), unit: gap === 1 ? 'dia entre as duas' : 'dias entre as duas' }, rawValue: gap, visual: 'twins',
-      score: same ? 84 : 68,
+      score: same ? 74 : 60,
       explanation: same
         ? `Em ${dateA} e em ${dateB}: ${da} km a ${pa} nas duas. Foram ${gapText.replace(' entre as duas', '')} de diferença.`
         : `Em ${dateA}: ${da} km a ${pa}. Em ${dateB}: ${db} km a ${pb}. Foram ${gapText.replace(' entre as duas', '')} de diferença.`,
@@ -767,7 +767,7 @@ const countRuler: Rule = {
     const list = marks.map((m) => `a ${m.n}ª em ${formatDayMonth(m.day)}`)
     return make(ctx, {
       id: 'count-ruler', role: 'consistencia', family: 'cadence-year', title: `De ${formatInteger(step)} em ${formatInteger(step)} ${noun(ctx)}`,
-      headline: { value: formatInteger(total), unit: `${noun(ctx)} no período` }, rawValue: total, visual: 'ruler', score: 64,
+      headline: { value: formatInteger(total), unit: `${noun(ctx)} no período` }, rawValue: total, visual: 'ruler', score: 52,
       explanation: `${cap(list.slice(0, -1).join(', '))} e ${list.at(-1)}. Entre um marco e outro passaram ${gapText}.`,
       cardText: `Entre um marco e outro passaram ${gapText}.`,
       metric: 'Posição de cada marco na contagem de atividades do período, em ordem de data (as do mesmo dia valem uma)',
@@ -888,16 +888,185 @@ const clockEdges: Rule = {
     const detail = (x: { a: Activity }) => `${formatDayMonth(dayKey(x.a.startDate)!)}${isPositiveFinite(x.a.distanceMeters) ? ` · ${formatKm(x.a.distanceMeters)}` : ''}`
     const sentence = (x: { a: Activity; m: number }, word: string) => `${word} começou às ${fmtMin(x.m)}, em ${formatDayMonth(dayKey(x.a.startDate)!)}${isPositiveFinite(x.a.distanceMeters) ? ` (${formatKm(x.a.distanceMeters)})` : ''}`
     const one = noun(ctx, 1)
+    const dawn = list.filter((x) => x.m < 360)
+    const dawnDays = new Set(dawn.map((x) => dayKey(x.a.startDate))).size
+    const human = ctx.scopeName === 'Corrida' && early.m < 360
+    const dawnText = dawn.length > 1 ? ` Antes das 6h houve ${dawn.length} ${rec(ctx, dawn.length)}, em ${dawnDays} ${dawnDays === 1 ? 'dia' : 'dias'}.` : ''
     return make(ctx, {
-      id: 'clock-edges', role: 'descoberta', family: 'clock-day', title: 'As pontas do relógio',
-      headline: { value: fmtMin(early.m), unit: `${one} mais cedo` }, rawValue: early.m, visual: 'clock-line', score: 55,
-      explanation: `${cap(sentence(early, `A ${one} mais cedo`))}; ${sentence(latest, `a mais tarde`)}.`,
+      id: 'clock-edges', role: 'descoberta', family: 'clock-day', title: human ? `Às ${fmtMin(early.m)} você já estava correndo` : 'As pontas do relógio',
+      headline: { value: fmtMin(early.m), unit: `${one} mais cedo` }, rawValue: early.m, visual: 'clock-line', score: human ? 72 : 55,
+      explanation: `${cap(sentence(early, `A ${one} mais cedo`))}; ${sentence(latest, `a mais tarde`)}.${dawnText}`,
       cardText: `Do ${fmtMin(early.m)} ao ${fmtMin(latest.m)}: a janela de horários em que você começou ${noun(ctx)}.`,
       metric: 'Menor e maior horário de início (relógio local) entre as atividades do período',
       used: list.length, excluded: ctx.acts.length - list.length, cols: [COL.date],
       limits: ['Horário do relógio do aparelho, sem conversão de fuso.', 'Considera todas as atividades do recorte, inclusive as mais curtas.'],
       subjectActivityIds: [early.a.id, latest.a.id],
       chart: { kind: 'clock', markers: [{ label: 'MAIS CEDO', time: fmtMin(early.m), minutes: early.m, detail: detail(early) }, { label: 'MAIS TARDE', time: fmtMin(latest.m), minutes: latest.m, detail: detail(latest) }] },
+    })
+  },
+}
+
+
+// ---------- histórias humanas (docs/VISUAL_SYSTEM.md §20) ----------
+const COUNT_WORD = ['', 'uma', 'duas', 'três', 'quatro', 'cinco', 'seis']
+const startMinute = (a: Activity) => minutesOfDay(a.startDate)
+const hasRealTimes = (list: Activity[]) => list.every((a) => startMinute(a) !== undefined) && list.some((a) => a.startDate.slice(11, 19) !== '00:00:00')
+
+/** O dia com mais gravações: uma linha do tempo da manhã (ou do dia), parte por parte. */
+const partsDay: Rule = {
+  id: 'busy-day',
+  run: (ctx) => {
+    const byDay = new Map<string, Activity[]>()
+    for (const a of ctx.withDistance) { const k = dayKey(a.startDate); if (k) byDay.set(k, [...(byDay.get(k) ?? []), a]) }
+    const days = [...byDay.entries()]
+      .map(([day, list]) => ({ day, list: [...list].sort((x, y) => (x.startDate < y.startDate ? -1 : x.startDate > y.startDate ? 1 : x.id < y.id ? -1 : 1)), meters: list.reduce((s, a) => s + a.distanceMeters!, 0) }))
+      .filter((x) => x.list.length >= 3 && x.list.length <= 6)
+    if (!days.length) return `nenhum dia com 3 a 6 ${rec(ctx)}`
+    const best = days.sort((x, y) => y.list.length - x.list.length || y.meters - x.meters || (x.day < y.day ? -1 : 1))[0]!
+    if (!hasRealTimes(best.list)) return 'o arquivo não traz o horário de início dessas atividades'
+    const wd = weekdayIndex(best.day)!
+    const n = best.list.length
+    const name = weekdayName(wd)!
+    const art = wd >= 5 ? 'Um' : 'Uma'
+    const times = best.list.map((a) => fmtMin(startMinute(a)!))
+    const kms = best.list.map((a) => formatKmValue(a.distanceMeters!, 1))
+    const parts = best.list.map((a, i) => `às ${times[i]} (${kms[i]} km)`)
+    const listText = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} e ${parts.at(-1)}` : parts[0]!
+    return make(ctx, {
+      id: 'busy-day', role: 'descoberta', family: 'busy-day', title: `${art} ${name} em ${COUNT_WORD[n] ?? n} partes`,
+      headline: { value: formatKmValue(best.meters, 1), unit: 'km no dia' }, rawValue: best.meters, visual: 'parts', score: 80 + Math.min(n, 4),
+      explanation: `Em ${formatDayMonth(best.day)}, o arquivo tem ${n} ${rec(ctx, n)}: ${listText}. Somadas, ${formatKmValue(best.meters, 1)} km no dia.`,
+      cardText: `Em ${formatDayMonth(best.day)}: ${n} ${rec(ctx, n)}, ${formatKmValue(best.meters, 1)} km somados.`,
+      metric: 'Dia com mais gravações (3 a 6) com distância; empate: maior distância somada, depois a data mais antiga',
+      used: best.list.length, excluded: 0, cols: [COL.date, COL.distance],
+      limits: ['O relógio pode gravar um mesmo treino em partes (aquecimento, parte principal, desaquecimento): o arquivo não diz se foram saídas separadas.', 'Horário do relógio do aparelho, sem conversão de fuso.'],
+      subjectActivityIds: best.list.map((a) => a.id),
+      chart: { kind: 'parts', rows: best.list.map((a, i) => ({ time: times[i]!, km: kms[i]!, meters: a.distanceMeters! })), total: `${formatKmValue(best.meters, 1)} km` },
+    })
+  },
+}
+
+/** Como o ano começou e como está (ou terminou): a primeira e a última corrida do período, numa linha do ano. */
+const bookends: Rule = {
+  id: 'year-bookends',
+  run: (ctx) => {
+    if (ctx.withDistance.length < 5) return `só ${ctx.withDistance.length} ${rec(ctx, ctx.withDistance.length)} com distância (mínimo 5)`
+    const covFrom = (ctx.range.firstDate ?? ctx.acts[0]!.startDate).slice(0, 10)
+    if (covFrom > `${ctx.year}-01-07`) return 'o arquivo começa depois de 7 de janeiro: a primeira corrida do ano pode estar fora dos dados'
+    const sorted = [...ctx.withDistance].sort((x, y) => (x.startDate < y.startDate ? -1 : x.startDate > y.startDate ? 1 : x.id < y.id ? -1 : 1))
+    if (!hasRealTimes(sorted)) return 'o arquivo não traz o horário de início das atividades'
+    const first = sorted[0]!, last = sorted.at(-1)!
+    const [d1, d2] = [dayKey(first.startDate)!, dayKey(last.startDate)!]
+    if (d1 === d2) return 'a primeira e a última atividade são do mesmo dia'
+    const yStart = `${ctx.year}-01-01`
+    const frac = (d: string) => (daysBetween(yStart, d) ?? 0) / (ctx.year % 4 === 0 && (ctx.year % 100 !== 0 || ctx.year % 400 === 0) ? 365 : 364)
+    const kmText = (a: Activity) => formatKmValue(a.distanceMeters!, a.distanceMeters! < 100_000 ? 1 : 0)
+    const gap = daysBetween(d1, d2)!
+    const ongoing = ctx.partialYear || d2 < `${ctx.year}-12-24`
+    const lastWord = ongoing ? 'A última registrada' : 'A última do ano'
+    const hm = (a: Activity) => fmtMin(startMinute(a)!)
+    const mk = (word: string, a: Activity, d: string) => `${word} foi em ${formatDayMonth(d)}, às ${hm(a)}, com ${kmText(a)} km`
+    return make(ctx, {
+      id: 'year-bookends', role: 'descoberta', family: 'bookends', title: `O ano começou com ${kmText(first)} km`,
+      headline: { value: kmText(first), unit: 'km na primeira corrida' }, rawValue: first.distanceMeters!, visual: 'bookends', score: 79,
+      explanation: `${mk('A primeira corrida do ano', first, d1)}. ${mk(lastWord, last, d2)}. São ${formatInteger(gap)} dias entre as duas.`,
+      cardText: `${cap(formatDayMonth(d1))} e ${formatDayMonth(d2)}: a primeira e a última corrida registradas, ${formatInteger(gap)} dias entre elas.`,
+      metric: 'Atividade com distância de menor e de maior data/hora de início no recorte',
+      used: sorted.length, excluded: ctx.acts.length - sorted.length, cols: [COL.date, COL.distance],
+      limits: ['"Primeira" e "última" valem para o que está no arquivo; o arquivo começa em ' + formatDayMonth(covFrom) + '.', ongoing ? 'O período termina na última atividade do arquivo, não necessariamente no fim do ano.' : 'Considera todas as atividades do recorte, inclusive as mais curtas.'],
+      subjectActivityIds: [first.id, last.id],
+      chart: {
+        kind: 'bookends', gapText: `${formatInteger(gap)} dias entre as duas`,
+        markers: [
+          { label: 'PRIMEIRA', big: `${kmText(first)} km`, detail: `${formatDayMonth(d1)} · ${hm(first)}`, pos: frac(d1) },
+          { label: ongoing ? 'ÚLTIMA ATÉ AGORA' : 'ÚLTIMA DO ANO', big: `${kmText(last)} km`, detail: `${formatDayMonth(d2)} · ${hm(last)}`, pos: frac(d2) },
+        ],
+        ticks: [0, 3, 6, 9].map((m) => ({ pos: frac(`${ctx.year}-${String(m + 1).padStart(2, '0')}-01`), label: monthName(m + 1)!.slice(0, 3).toLowerCase() })),
+      },
+    })
+  },
+}
+
+/** Feriados nacionais de data fixa em que houve corrida. Móveis (Carnaval, Sexta-feira Santa, Corpus Christi) e estaduais ficam de fora. */
+const NATIONAL_HOLIDAYS: { md: string; name: string; from?: number }[] = [
+  { md: '01-01', name: 'Confraternização Universal' }, { md: '04-21', name: 'Tiradentes' }, { md: '05-01', name: 'Dia do Trabalho' },
+  { md: '09-07', name: 'Independência' }, { md: '10-12', name: 'Nossa Senhora Aparecida' }, { md: '11-02', name: 'Finados' },
+  { md: '11-15', name: 'Proclamação da República' }, { md: '11-20', name: 'Consciência Negra', from: 2024 }, { md: '12-25', name: 'Natal' },
+]
+const holidaysRule: Rule = {
+  id: 'holidays',
+  run: (ctx) => {
+    const perDay = new Map<string, number>()
+    for (const a of ctx.withDistance) { const k = dayKey(a.startDate); if (k) perDay.set(k, (perDay.get(k) ?? 0) + a.distanceMeters!) }
+    const hits = NATIONAL_HOLIDAYS.filter((h) => !h.from || ctx.year >= h.from)
+      .map((h) => ({ h, day: `${ctx.year}-${h.md}`, meters: perDay.get(`${ctx.year}-${h.md}`) ?? 0 })).filter((x) => x.meters > 0)
+    if (hits.length < 2) return `só ${hits.length} feriado nacional de data fixa com atividade (mínimo 2)`
+    const shown = [...hits].sort((x, y) => y.meters - x.meters).slice(0, 6).sort((x, y) => (x.day < y.day ? -1 : 1))
+    const total = hits.reduce((s, x) => s + x.meters, 0)
+    const names = shown.map((x) => x.h.name)
+    const nameList = names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names.at(-1)}` : names[0]!
+    const truncated = hits.length > shown.length
+    return make(ctx, {
+      id: 'holidays', role: 'consistencia', family: 'holidays', title: 'Feriado também é dia de correr',
+      headline: { value: formatInteger(hits.length), unit: 'feriados com corrida' }, rawValue: hits.length, visual: 'holidays', score: 70 + Math.min(hits.length, 4) * 2,
+      explanation: `Você correu em ${hits.length} feriados nacionais de data fixa: ${nameList}${truncated ? ' (os 6 de maior distância)' : ''}. Somados, ${formatKmValue(total, 1)} km.`,
+      cardText: `${hits.length} feriados nacionais com corrida, ${formatKmValue(total, 1)} km somados.`,
+      metric: 'Distância somada no dia de cada feriado nacional de data fixa (Confraternização Universal, Tiradentes, Dia do Trabalho, Independência, Nossa Senhora Aparecida, Finados, Proclamação da República, Consciência Negra desde 2024 e Natal)',
+      used: ctx.withDistance.length, excluded: ctx.acts.length - ctx.withDistance.length, cols: [COL.date, COL.distance],
+      limits: ['Só feriados nacionais de data fixa; Carnaval, Sexta-feira Santa, Corpus Christi e feriados estaduais ou municipais não entram.', 'Mostra o que o arquivo registra, sem dizer se o dia foi folga.'],
+      chart: { kind: 'holidays', rows: shown.map((x) => ({ name: x.h.name, date: formatDayMonth(x.day), km: `${formatKmValue(x.meters, x.meters < 100_000 ? 1 : 0)} km` })), note: truncated ? `Mostrando os 6 de maior distância, de ${hits.length}.` : undefined },
+    })
+  },
+}
+
+/** Passos estimados: cadência média (passos por minuto) × tempo cronometrado de cada atividade com os dois dados. */
+const stepsRule: Rule = {
+  id: 'steps-estimate',
+  run: (ctx) => {
+    if (mixedSports(ctx)) return MIXED_SPORTS
+    const have = ctx.acts.filter((a) => isPositiveFinite(a.averageCadenceSpm) && isPositiveFinite(a.timerTimeSeconds))
+    if (have.length < 20) return `só ${have.length} ${rec(ctx, have.length)} com cadência e tempo (mínimo 20)`
+    const missing = ctx.acts.length - have.length
+    const conf = confidenceFor(have.length, missing)
+    if (!conf) return 'mais da metade das atividades não traz a cadência'
+    const steps = have.reduce((s, a) => s + (a.averageCadenceSpm! * a.timerTimeSeconds!) / 60, 0)
+    const headline = steps >= 1_000_000 ? { value: (steps / 1_000_000).toFixed(2).replace('.', ','), unit: 'milhão de passos, estimados' } : { value: formatInteger(Math.round(steps)), unit: 'passos, estimados' }
+    const avg = have.reduce((s, a) => s + a.averageCadenceSpm!, 0) / have.length
+    return make(ctx, {
+      id: 'steps-estimate', role: 'escala', family: 'steps', title: 'Cada passo conta',
+      headline, rawValue: Math.round(steps), visual: 'big-number', score: 76,
+      explanation: `Estimativa: cadência média de cada ${rec(ctx, 1)} (média geral de ${Math.round(avg)} passos por minuto) vezes o tempo cronometrado, somadas: cerca de ${formatInteger(Math.round(steps))} passos. Não é a contagem do relógio.`,
+      cardText: `Estimativa: cadência média × tempo cronometrado de ${formatInteger(have.length)} ${rec(ctx, have.length)}. Não é a contagem do relógio.`,
+      metric: 'Soma, por atividade, de cadência média (passos por minuto) × tempo cronometrado (minutos)', timeBasis: 'timer',
+      used: have.length, excluded: missing, cols: ['Cadência de corrida média', COL.timer],
+      limits: ['É uma estimativa: usa a cadência média de cada atividade, não a contagem real de passos.', 'O tempo cronometrado exclui pausas; a cadência dentro da atividade pode variar.', 'Passos não são tratados como saúde ou desempenho.'],
+    })
+  },
+}
+
+/** Em quantos dias de corrida houve mais de uma gravação. */
+const splitDays: Rule = {
+  id: 'split-days',
+  run: (ctx) => {
+    const per = new Map<string, number>()
+    for (const a of ctx.withDistance) { const k = dayKey(a.startDate); if (k) per.set(k, (per.get(k) ?? 0) + 1) }
+    const days = [...per.values()]
+    if (days.length < 30) return `só ${days.length} dias com atividade (mínimo 30)`
+    const multi = days.filter((n) => n >= 2).length
+    const share = multi / days.length
+    if (share < 0.2) return 'menos de 20% dos dias tiveram mais de uma gravação'
+    const tenth = Math.round(share * 10)
+    const one = days.filter((n) => n === 1).length, two = days.filter((n) => n === 2).length, three = days.filter((n) => n >= 3).length
+    const rows = [{ label: '1 gravação', days: one, multi: false }, { label: '2 gravações', days: two, multi: true }, { label: '3 ou mais', days: three, multi: true }].filter((x) => x.days > 0)
+    return make(ctx, {
+      id: 'split-days', role: 'consistencia', family: 'split-days', title: `Em ${tenth} de cada 10 dias, mais de uma gravação`,
+      headline: { value: `${Math.round(share * 100)}%`, unit: 'dos dias com mais de uma gravação' }, rawValue: share, visual: 'splitdays', score: 64 + Math.min(Math.round(share * 20), 12),
+      explanation: `Em ${formatInteger(multi)} dos ${formatInteger(days.length)} dias com atividade (${Math.round(share * 100)}%), o arquivo tem mais de uma ${rec(ctx, 1)}: ${formatInteger(one)} dias com 1, ${formatInteger(two)} com 2 e ${formatInteger(three)} com 3 ou mais.`,
+      cardText: `${formatInteger(multi)} de ${formatInteger(days.length)} dias com atividade tiveram mais de uma ${rec(ctx, 1)}.`,
+      metric: 'Dias locais com atividade com distância, por quantidade de gravações no dia',
+      used: ctx.withDistance.length, excluded: ctx.acts.length - ctx.withDistance.length, cols: [COL.date, COL.distance],
+      limits: ['O relógio pode gravar um mesmo treino em partes (aquecimento, parte principal, desaquecimento); mais de uma gravação no dia não significa mais de um treino.'],
+      chart: { kind: 'splitdays', rows, total: days.length },
     })
   },
 }
@@ -930,7 +1099,7 @@ const scatterRule: Rule = {
     return make(ctx, {
       id: 'distance-pace-scatter', role: 'ritmo', family: 'pace-shape', title: ctx.scopeName === 'Corrida' ? 'Corrida a corrida' : `${cap(noun(ctx, 1))} a ${noun(ctx, 1)}`,
       headline: { value: formatInteger(pts.length), unit: `${rec(ctx, pts.length)}, um ponto cada` }, rawValue: pts.length, visual: 'scatter',
-      score: 60 + clamp(Math.abs(rr) * 40, 0, 24),
+      score: 44 + clamp(Math.abs(rr) * 30, 0, 18),
       explanation: `${statement}. Cada ponto é uma ${rec(ctx, 1)}: ${formatInteger(pts.length)} no total.`,
       cardText: `${statement}.`,
       metric: 'Distância e ritmo médio (informado pelo Garmin) de cada atividade de 1 km ou mais; correlação linear simples entre as duas medidas',
@@ -989,5 +1158,6 @@ export const CORE_RULES: Rule[] = [
   biggestWeekRule, dayStreak, weekStreak, comeback, milestone, longRun,
   bestPace, avgPace, paceEvolutionRule, yearOverYear, mainSport,
   twinRuns, countRuler, longRunWeekday, dayPeriodPace, clockEdges, scatterRule,
+  partsDay, bookends, holidaysRule, stepsRule, splitDays,
 ]
 export type { Activity }

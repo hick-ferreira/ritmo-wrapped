@@ -942,6 +942,8 @@ describe('As pontas do relógio', () => {
     expect(d.headline).toEqual({ value: '04:49', unit: 'corrida mais cedo' })
     expect(d.chart).toEqual({ kind: 'clock', markers: [{ label: 'MAIS CEDO', time: '04:49', minutes: 289, detail: '24 de maio · 1,50 km' }, { label: 'MAIS TARDE', time: '21:23', minutes: 1283, detail: '5 de abril · 6,00 km' }] })
     expect(d.explanation).toContain('começou às 04:49, em 24 de maio (1,50 km)')
+    expect(d.title).toBe('Às 04:49 você já estava correndo')
+    expect(d.explanation).toContain('Antes das 6h houve 2 gravações, em 2 dias.')
   })
   it('sem horário real (tudo 00:00:00), com janela menor que 2 h ou com menos de 20 atividades a cena não existe', () => {
     const noTime = base.map((a) => ({ ...a, startDate: a.startDate.slice(0, 10) + 'T00:00:00' }))
@@ -1023,5 +1025,80 @@ describe('Seu esporte principal (modalidades)', () => {
   it('o recorte padrão (só corrida) nunca mostra modalidade de outro esporte', () => {
     const a = [...mk('run', 12), ...mk('ride', 8, 12)]
     expect(ids(selectDiscoveries({ activities: a, year: 2025, range: range(a), maxCore: 20 }))).not.toContain('main-sport')
+  })
+})
+
+describe('histórias humanas (docs/DATA_CONTRACT.md §13)', () => {
+  const one = (a: Activity[], id: string, year = 2025) => evaluateAll({ activities: a, year, range: range(a) }).find((d) => d.id === id)
+  const filler = (n = 24, from = '2025-03-01', extra: object = {}) => Array.from({ length: n }, (_, i) => act({ date: `${addDaysKey(from, i)}T07:30:00`, km: 8, timer: 2800, ...extra }))
+
+  it('"Um sábado em três partes": o dia com mais gravações, horários e distâncias reais, soma de 28,5 km', () => {
+    // 18/10/2025 é sábado: 2,5 + 16 + 10 = 28,5 km.
+    const a = [...filler(), act({ date: '2025-10-18T06:46:00', km: 2.5, timer: 900 }), act({ date: '2025-10-18T07:03:00', km: 16, timer: 5400 }), act({ date: '2025-10-18T08:41:00', km: 10, timer: 3500 })]
+    const d = one(a, 'busy-day')!
+    expect(d.title).toBe('Um sábado em três partes')
+    expect(d.headline).toEqual({ value: '28,5', unit: 'km no dia' })
+    expect(d.chart).toMatchObject({ kind: 'parts', total: '28,5 km', rows: [{ time: '06:46', km: '2,5' }, { time: '07:03', km: '16,0' }, { time: '08:41', km: '10,0' }] })
+    expect(d.explanation).toContain('às 06:46 (2,5 km), às 07:03 (16,0 km) e às 08:41 (10,0 km)')
+    expect(d.limitations.join(' ')).toContain('em partes')
+    expect(d.subjectActivityIds).toHaveLength(3)
+  })
+  it('"Uma terça-feira…" no feminino; com só 2 gravações no dia, sem horário real ou com mais de 6, não existe', () => {
+    const tue = [...filler(), ...['06:00:00', '12:00:00', '18:00:00'].map((h) => act({ date: `2025-10-21T${h}`, km: 5, timer: 1800 }))]
+    expect(one(tue, 'busy-day')!.title).toBe('Uma terça-feira em três partes')
+    expect(one([...filler(), act({ date: '2025-10-18T06:00:00', km: 5, timer: 1800 }), act({ date: '2025-10-18T12:00:00', km: 5, timer: 1800 })], 'busy-day')).toBeUndefined()
+    expect(one(tue.map((x) => ({ ...x, startDate: x.startDate.slice(0, 10) + 'T00:00:00' })), 'busy-day')).toBeUndefined()
+  })
+
+  it('"O ano começou com 20,0 km": primeira e última corrida, 346 dias entre as duas', () => {
+    const a = [act({ date: '2025-01-03T06:56:00', km: 20, timer: 7000 }), ...filler(10, '2025-03-01'), act({ date: '2025-12-15T19:59:00', km: 5.2, timer: 1800 })]
+    const d = one(a, 'year-bookends')!
+    expect(d.title).toBe('O ano começou com 20,0 km')
+    expect(d.chart).toMatchObject({ kind: 'bookends', gapText: '346 dias entre as duas' })
+    const m = (d.chart as any).markers
+    expect(m[0]).toMatchObject({ label: 'PRIMEIRA', big: '20,0 km', detail: '3 de janeiro · 06:56' })
+    expect(m[1]).toMatchObject({ label: 'ÚLTIMA ATÉ AGORA', big: '5,2 km', detail: '15 de dezembro · 19:59' })
+    expect(m[0].pos).toBeCloseTo(2 / 364, 5)
+    expect(m[1].pos).toBeCloseTo(348 / 364, 5)
+    // arquivo que começa depois de 7 de janeiro: a primeira do ano pode estar fora dos dados
+    expect(one([...filler(10, '2025-03-01'), act({ date: '2025-12-15T19:59:00', km: 5.2, timer: 1800 })], 'year-bookends')).toBeUndefined()
+  })
+
+  it('"Feriado também é dia de correr": só feriados nacionais de data fixa, soma por dia, mínimo de 2', () => {
+    const a = [...filler(), act({ date: '2025-04-21T08:00:00', km: 13, timer: 4300 }), act({ date: '2025-05-01T09:00:00', km: 5, timer: 1800 }), act({ date: '2025-05-01T18:00:00', km: 2, timer: 700 })]
+    const d = one(a, 'holidays')!
+    expect(d.headline).toEqual({ value: '2', unit: 'feriados com corrida' })
+    expect(d.chart).toMatchObject({ kind: 'holidays', rows: [{ name: 'Tiradentes', date: '21 de abril', km: '13,0 km' }, { name: 'Dia do Trabalho', date: '1 de maio', km: '7,0 km' }] })
+    expect(d.limitations.join(' ')).toContain('Carnaval')
+    expect(one([...filler(), act({ date: '2025-04-21T08:00:00', km: 13, timer: 4300 })], 'holidays')).toBeUndefined()
+    // Consciência Negra só vale a partir de 2024
+    const b = [...filler(24, '2023-03-01'), act({ date: '2023-11-20T08:00:00', km: 6, timer: 2000 }), act({ date: '2023-12-25T08:00:00', km: 6, timer: 2000 })]
+    expect(one(b, 'holidays', 2023)).toBeUndefined()
+  })
+
+  it('passos estimados: cadência média × tempo cronometrado, rotulados como estimativa', () => {
+    // 24 corridas de 3.000 s a 160 passos/min = 8.000 passos cada = 192.000.
+    const a = filler(24, '2025-03-01', { cad: 160 }).map((x) => ({ ...x, timerTimeSeconds: 3000 }))
+    const d = one(a, 'steps-estimate')!
+    expect(d.headline).toEqual({ value: '192.000', unit: 'passos, estimados' })
+    expect(d.rawValue).toBe(192000)
+    expect(d.explanation).toContain('Não é a contagem do relógio')
+    // acima de 1 milhão: 24 × (170 × 30.000 / 60 = 85.000) = 2.040.000
+    const big = filler(24, '2025-03-01', { cad: 170 }).map((x) => ({ ...x, timerTimeSeconds: 30000 }))
+    expect(one(big, 'steps-estimate')!.headline).toEqual({ value: '2,04', unit: 'milhão de passos, estimados' })
+    // sem cadência em mais da metade, ou poucas atividades: não existe; nunca vira zero
+    expect(one(filler(24), 'steps-estimate')).toBeUndefined()
+    expect(one(filler(10, '2025-03-01', { cad: 160 }), 'steps-estimate')).toBeUndefined()
+  })
+
+  it('"Em 3 de cada 10 dias, mais de uma gravação": 10 de 40 dias, abaixo de 20% ou com menos de 30 dias não existe', () => {
+    const days = filler(40)
+    const withSecond = (n: number) => [...days, ...days.slice(0, n).map((x) => act({ date: `${x.startDate.slice(0, 10)}T18:00:00`, km: 3, timer: 1100 }))]
+    const d = one(withSecond(10), 'split-days')!
+    expect(d.title).toBe('Em 3 de cada 10 dias, mais de uma gravação') // 25% → arredonda 2,5 para 3
+    expect(d.headline).toEqual({ value: '25%', unit: 'dos dias com mais de uma gravação' })
+    expect(d.chart).toMatchObject({ kind: 'splitdays', total: 40, rows: [{ label: '1 gravação', days: 30, multi: false }, { label: '2 gravações', days: 10, multi: true }] })
+    expect(one(withSecond(4), 'split-days')).toBeUndefined() // 10%
+    expect(one(filler(20), 'split-days')).toBeUndefined()
   })
 })

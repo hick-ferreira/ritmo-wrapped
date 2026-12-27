@@ -13,7 +13,7 @@ import { FONT_FACE_CSS, loadFonts } from '~/design/fonts'
 import { canvasMeasurer, type Measurer } from '~/design/text'
 import { FORMATS, PALETTES, PALETTE_IDS } from '~/design/tokens'
 import { MAX_SUBTITLE, MAX_TITLE } from '~/domain/story/plan'
-import { PHOTO_SCENES, PHOTO_ZOOM, type ScenePhoto } from '~/design/scenes/photo'
+import { PHOTO_ZOOM, type ScenePhoto } from '~/design/scenes/photo'
 import { preparePhoto } from '~/services/photo/prepare'
 import { formatDateBR } from '~/utils/dates'
 import { formatInteger } from '~/utils/formatters'
@@ -34,14 +34,64 @@ const fmt = computed(() => FORMATS[story.format])
 const edit = computed(() => (story.current ? story.plan.edits[story.current.id] : undefined))
 
 /** Única função que desenha uma cena: prévia e exportação passam por aqui (mesmo SVG). */
-function sceneFor(d: Discovery) {
+function sceneFor(d: Discovery, motion = false) {
   const e = story.plan.edits[d.id]
   return renderScene(d, {
     format: story.format, palette: story.palette, signature: story.signature, tone: story.tone, measure, fontCss: FONT_FACE_CSS,
-    title: e?.title, subtitle: e?.subtitle, photo: story.photos[d.id],
+    title: e?.title, subtitle: e?.subtitle, photo: story.photos[d.id], motion,
   })
 }
-const scene = computed(() => (story.current && fontsReady.value ? sceneFor(story.current) : undefined))
+// A prévia é animada; a exportação (`render`) chama `sceneFor` sem movimento e sempre sai com o quadro final.
+const scene = computed(() => (story.current && fontsReady.value ? sceneFor(story.current, true) : undefined))
+
+// ----- movimento na prévia: contagem dos números e reprodução automática -----
+const SCENE_MS = 6500
+const reduced = ref(false)
+const playing = ref(false)
+let countToken = 0
+function runCounts() {
+  const token = ++countToken
+  if (reduced.value) return
+  const els = [...document.querySelectorAll<SVGTextElement>('.frame .svg [data-count]')]
+  for (const el of els) {
+    const original = el.textContent ?? ''
+    const ok = /^\d{1,3}(\.\d{3})+(,\d+)?$/.test(original) || /^\d+,\d+$/.test(original) || /^\d{1,3}$/.test(original)
+    if (!ok) continue
+    const decimals = original.includes(',') ? original.split(',')[1]!.length : 0
+    const target = Number(original.replace(/\./g, '').replace(',', '.'))
+    const fmt = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+    const t0 = performance.now(), dur = 1000
+    const tick = (now: number) => {
+      if (token !== countToken || !el.isConnected) return
+      const p = Math.min(1, (now - t0) / dur)
+      el.textContent = p >= 1 ? original : fmt(target * (1 - Math.pow(1 - p, 3)))
+      if (p < 1) requestAnimationFrame(tick)
+    }
+    el.textContent = fmt(0)
+    requestAnimationFrame(tick)
+  }
+}
+let playTimer: ReturnType<typeof setTimeout> | undefined
+function schedulePlay() {
+  clearTimeout(playTimer)
+  if (!playing.value) return
+  playTimer = setTimeout(() => {
+    if (document.hidden || busy.value || sheetOpen.value) { schedulePlay(); return }
+    if (story.index >= total.value - 1) { playing.value = false; return }
+    story.next()
+  }, SCENE_MS)
+}
+const togglePlay = () => {
+  if (!playing.value && story.index >= total.value - 1) story.go(0)
+  playing.value = !playing.value
+}
+watch([playing, () => story.index], schedulePlay)
+onMounted(() => {
+  const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+  reduced.value = mq.matches
+  mq.addEventListener?.('change', (e) => { reduced.value = e.matches })
+})
+onBeforeUnmount(() => { clearTimeout(playTimer); countToken++ })
 
 // ----- exportação -----
 type Prepared = { name: string; title: string; bytes: Uint8Array }
@@ -234,7 +284,7 @@ const onInput = (field: 'title' | 'subtitle', e: Event) => {
 const resetTexts = () => { if (story.current) { story.edit(story.current.id, 'title', ''); story.edit(story.current.id, 'subtitle', '') } }
 // ----- foto (só em memória; o arquivo original nunca sai do navegador) -----
 const photoError = ref('')
-const canPhoto = computed(() => !!story.current && PHOTO_SCENES.has(story.current.id))
+const canPhoto = computed(() => !!story.current)
 const photo = computed(() => (story.current ? story.photos[story.current.id] : undefined))
 const photoMissing = computed(() => !!photo.value && !!scene.value && !scene.value.photoShown)
 async function onPhotoFile(e: Event) {
@@ -296,7 +346,7 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
             >
               <p v-if="!fontsReady && !fontsFailed" class="loading" role="status">Carregando fontes locais…</p>
               <p v-else-if="fontsFailed" class="loading" role="alert">Não foi possível carregar as fontes locais.</p>
-              <Transition name="scene" mode="out-in">
+              <Transition name="scene" mode="out-in" appear @after-enter="runCounts">
                 <div v-if="scene" :key="story.current!.id + story.format + story.palette + story.signature + story.tone + JSON.stringify(edit)" class="svg" v-html="scene.svg" />
               </Transition>
             </div>
@@ -309,11 +359,17 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
             <button class="btn primary only-wide" type="button" :disabled="story.index >= total - 1" @click="story.next()">Próxima</button>
             <button class="btn only-wide" type="button" @click="toggleFull">{{ isFull ? 'Sair da tela cheia' : 'Tela cheia' }}</button>
           </nav>
-          <ol class="dots" aria-label="Cenas">
+          <div class="dots-row">
+            <button class="play" type="button" :aria-pressed="playing" :aria-label="playing ? 'Pausar' : 'Reproduzir'" :title="playing ? 'Pausar' : 'Reproduzir'" @click="togglePlay">
+              <svg v-if="!playing" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+              <svg v-else viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>
+            </button>
+          <ol class="dots" :class="{ playing }" :style="{ '--dur': SCENE_MS + 'ms' }" aria-label="Cenas">
             <li v-for="(d, i) in story.visible" :key="d.id">
               <button type="button" :aria-current="i === story.index ? 'step' : undefined" :aria-label="`Ir para a cena ${i + 1}: ${d.title}`" :class="{ on: i === story.index }" @click="story.go(i)" />
             </li>
           </ol>
+          </div>
           <p class="hint only-wide hint-kbd">Use as setas do teclado, toque na borda esquerda para voltar ou no restante da cena para avançar.</p>
           <p class="hint only-wide hint-touch">Deslize para os lados ou toque na borda esquerda para voltar e no restante da cena para avançar.</p>
         </div>
@@ -381,7 +437,7 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
               </label>
               <button class="btn" type="button" @click="removePhoto">Remover foto</button>
             </template>
-            <p v-if="photoMissing" class="msg info" role="status">Esta cena não tem espaço para a foto neste formato. Tente o formato Stories.</p>
+            <p v-if="photoMissing" class="msg info" role="status">Esta cena não tem espaço para a foto neste formato sem apertar demais os textos. Tente o formato Stories.</p>
             <p v-if="photoError" class="msg error" role="alert">{{ photoError }}</p>
             <p class="hint">A foto é reduzida e regravada aqui no seu navegador (a localização do arquivo original não vai junto) e fica só nesta página: não é enviada nem salva. Ao fechar ou recarregar, ela some.</p>
           </div>
@@ -488,12 +544,20 @@ select, input[type='text'], textarea { font: inherit; padding: 8px 10px; border-
 .loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); margin: 0; }
 .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; margin-top: 14px; }
 .count { min-width: 9ch; text-align: center; font-variant-numeric: tabular-nums; }
-.dots { list-style: none; display: flex; gap: 4px; padding: 0; margin: 6px 0 4px; }
+.dots-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 4px; }
+.play { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.play[aria-pressed='true'] { background: var(--accent); color: #0b0f0c; border-color: var(--accent); }
+.play:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.dots { flex: 1 1 auto; min-width: 0; list-style: none; display: flex; gap: 4px; padding: 0; margin: 0; }
 .dots li { flex: 1 1 0; min-width: 0; max-width: 64px; }
 /* Progresso em segmentos, como em histórias: a barra tem 4 px, mas a área de toque tem 44 px. */
 .dots button { display: block; position: relative; width: 100%; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .dots button::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: #5b6a5f; }
 .dots button.on::before { background: var(--accent); }
+.dots.playing button.on::before { background: #5b6a5f; }
+.dots.playing button.on::after { content: ''; position: absolute; left: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--accent); animation: dot-fill var(--dur) linear both; }
+@keyframes dot-fill { from { width: 0; } to { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .dots.playing button.on::after { animation: none; width: 100%; } }
 .dots button:focus-visible { outline-offset: -2px; }
 label.check { min-height: 44px; }
 label.check input { width: 22px; height: 22px; }

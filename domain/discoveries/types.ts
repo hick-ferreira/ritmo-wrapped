@@ -9,6 +9,8 @@ export type VisualHint =
   | 'hour-profile' | 'milestone-line' | 'comparison-bars' | 'progress-ring'
   /** Direção de arte v2 (docs/VISUAL_SYSTEM.md §18). */
   | 'mosaic' | 'month-dots'
+  /** Histórias humanas (docs/VISUAL_SYSTEM.md §20). */
+  | 'parts' | 'bookends' | 'holidays' | 'splitdays'
   /** Histórias de relações (docs/VISUAL_SYSTEM.md §18.4). */
   | 'twins' | 'ruler' | 'clock-line' | 'scatter'
 
@@ -45,6 +47,10 @@ export type ChartData =
   /** Linha de 24 h com horários extremos. `minutes` = minutos desde 00:00 (0 a 1439). */
   | { kind: 'clock'; markers: { label: string; time: string; minutes: number; detail: string }[] }
   /** Um ponto por corrida: distância (km) por ritmo médio (s/km). `highlights` apontam pontos e dizem o que são. */
+  | { kind: 'parts'; rows: { time: string; km: string; meters: number }[]; total: string }
+  | { kind: 'bookends'; markers: { label: string; big: string; detail: string; pos: number }[]; ticks: { pos: number; label: string }[]; gapText: string }
+  | { kind: 'holidays'; rows: { name: string; date: string; km: string }[]; note?: string }
+  | { kind: 'splitdays'; rows: { label: string; days: number; multi: boolean }[]; total: number }
   | { kind: 'scatter'; points: { km: number; pace: number }[]; highlights: { index: number; label: string }[] }
 
 /**
