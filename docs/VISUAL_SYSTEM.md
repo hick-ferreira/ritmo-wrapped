@@ -203,3 +203,12 @@ Animação só quando ajuda a entender: entrada de número (contagem curta), cre
 
 ## 17. Acessibilidade das cenas
 Cada prévia tem texto alternativo gerado da mesma descoberta (“Sua maior sequência foi de 9 dias, de 3 a 11 de março”); foco de teclado visível em toda a edição; contraste conforme a seção 13; texto essencial ≥ 30 px na arte; sem informação só por cor.
+
+## 19. Foto do usuário nos cards
+A foto é opcional e vem do próprio usuário; o app nunca sugere, busca nem gera imagem.
+- **Onde cabe:** só nas cenas de número grande (`PHOTO_SCENES` em `design/scenes/photo.ts`: abertura, encerramento, maior corrida, maior dia, maior semana, primeira corrida longa e distância total). Nas demais, o painel nem oferece o campo.
+- **Composição:** em área alta (Stories, feed), a foto ocupa o topo do herói (até 60% da altura) e o número fica embaixo; em área larga e baixa (quadrado), fica à esquerda (46% da largura) com o número ao lado. O encerramento (placar) só comporta foto no Stories; onde não há espaço para a foto e para o número com folga, a foto não aparece e o painel avisa. Cantos com o raio dos blocos (`RADIUS`), recorte em "cobrir", sem filtro, sem moldura decorativa, sem gradiente. A foto respeita as margens de segurança como qualquer elemento.
+- **Controles:** escolher/trocar, aproximar (1× a 3×), posição horizontal e vertical, remover. Alvos de toque de 44 px.
+- **Mesma fonte de verdade:** a foto entra no mesmo SVG da prévia e do PNG como `<image>` com data URL; a imagem sempre cobre a caixa (testado) e o texto continua legível porque a foto nunca fica sob o texto.
+- **Privacidade:** o arquivo é lido no navegador, reduzido a no máximo 1600 px e regravado como JPEG num canvas, o que descarta metadados (localização e data da foto original). Fica só na memória da aba (não vai para IndexedDB nem para fora): recarregar a página apaga. Só se aceita data URL de imagem em base64; qualquer outra coisa é ignorada.
+- **Acessibilidade:** a descrição da cena acrescenta "Com foto escolhida por você"; o campo de foto tem rótulo e foco visível.

@@ -13,6 +13,8 @@ import { FONT_FACE_CSS, loadFonts } from '~/design/fonts'
 import { canvasMeasurer, type Measurer } from '~/design/text'
 import { FORMATS, PALETTES, PALETTE_IDS } from '~/design/tokens'
 import { MAX_SUBTITLE, MAX_TITLE } from '~/domain/story/plan'
+import { PHOTO_SCENES, PHOTO_ZOOM, type ScenePhoto } from '~/design/scenes/photo'
+import { preparePhoto } from '~/services/photo/prepare'
 import { formatDateBR } from '~/utils/dates'
 import { formatInteger } from '~/utils/formatters'
 
@@ -36,7 +38,7 @@ function sceneFor(d: Discovery) {
   const e = story.plan.edits[d.id]
   return renderScene(d, {
     format: story.format, palette: story.palette, signature: story.signature, tone: story.tone, measure, fontCss: FONT_FACE_CSS,
-    title: e?.title, subtitle: e?.subtitle,
+    title: e?.title, subtitle: e?.subtitle, photo: story.photos[d.id],
   })
 }
 const scene = computed(() => (story.current && fontsReady.value ? sceneFor(story.current) : undefined))
@@ -51,7 +53,7 @@ const prepared = ref<Prepared[]>([])
 const kb = (n: number) => `${Math.round(n / 1024)} KB`
 
 // Qualquer mudança que altere o desenho invalida a sequência já preparada (evita baixar algo diferente da prévia).
-watch(() => [story.format, story.palette, story.signature, story.tone, story.plan, story.year, story.includeIndoor], () => {
+watch(() => [story.format, story.palette, story.signature, story.tone, story.plan, story.year, story.includeIndoor, story.photos], () => {
   if (prepared.value.length) exportInfo.value = 'Você alterou a retrospectiva depois de preparar a sequência. Prepare de novo para baixar a versão atual.'
   prepared.value = []
 }, { deep: true })
@@ -230,6 +232,27 @@ const onInput = (field: 'title' | 'subtitle', e: Event) => {
   if (story.current) story.edit(story.current.id, field, (e.target as HTMLInputElement).value)
 }
 const resetTexts = () => { if (story.current) { story.edit(story.current.id, 'title', ''); story.edit(story.current.id, 'subtitle', '') } }
+// ----- foto (só em memória; o arquivo original nunca sai do navegador) -----
+const photoError = ref('')
+const canPhoto = computed(() => !!story.current && PHOTO_SCENES.has(story.current.id))
+const photo = computed(() => (story.current ? story.photos[story.current.id] : undefined))
+const photoMissing = computed(() => !!photo.value && !!scene.value && !scene.value.photoShown)
+async function onPhotoFile(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || !story.current) return
+  photoError.value = ''
+  try {
+    const p = await preparePhoto(file)
+    story.setPhoto(story.current.id, { ...p, zoom: 1, x: 0.5, y: 0.5 })
+  } catch (err) { photoError.value = err instanceof Error ? err.message : 'Não consegui usar essa foto.' }
+}
+const onPhotoAdjust = (field: 'zoom' | 'x' | 'y', e: Event) => {
+  if (!story.current || !photo.value) return
+  story.setPhoto(story.current.id, { ...photo.value, [field]: Number((e.target as HTMLInputElement).value) } as ScenePhoto)
+}
+const removePhoto = () => { if (story.current) { story.clearPhoto(story.current.id); photoError.value = '' } }
 const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElement).value) }
 </script>
 
@@ -342,6 +365,27 @@ const onYear = (e: Event) => { story.year = Number((e.target as HTMLSelectElemen
             <button class="btn" type="button" :disabled="!edit" @click="resetTexts">Restaurar textos originais</button>
           </div>
 
+          <div v-if="canPhoto" class="card">
+            <h2>Foto desta cena</h2>
+            <label class="btn" for="foto-cena">{{ photo ? 'Trocar foto' : 'Escolher foto' }}</label>
+            <input id="foto-cena" class="file-hidden" type="file" accept="image/*" @change="onPhotoFile">
+            <template v-if="photo">
+              <label>Aproximar
+                <input type="range" class="range" :min="PHOTO_ZOOM.min" :max="PHOTO_ZOOM.max" step="0.05" :value="photo.zoom" @input="onPhotoAdjust('zoom', $event)">
+              </label>
+              <label>Posição na horizontal
+                <input type="range" class="range" min="0" max="1" step="0.01" :value="photo.x" @input="onPhotoAdjust('x', $event)">
+              </label>
+              <label>Posição na vertical
+                <input type="range" class="range" min="0" max="1" step="0.01" :value="photo.y" @input="onPhotoAdjust('y', $event)">
+              </label>
+              <button class="btn" type="button" @click="removePhoto">Remover foto</button>
+            </template>
+            <p v-if="photoMissing" class="msg info" role="status">Esta cena não tem espaço para a foto neste formato. Tente o formato Stories.</p>
+            <p v-if="photoError" class="msg error" role="alert">{{ photoError }}</p>
+            <p class="hint">A foto é reduzida e regravada aqui no seu navegador (a localização do arquivo original não vai junto) e fica só nesta página: não é enviada nem salva. Ao fechar ou recarregar, ela some.</p>
+          </div>
+
           <div class="card">
             <h2>Cenas</h2>
             <ol class="scenes">
@@ -427,6 +471,9 @@ label { display: grid; gap: 4px; font-size: .9rem; margin-bottom: 10px; }
 label.check { display: flex; align-items: center; gap: 8px; }
 select, input[type='text'], textarea { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); width: 100%; }
 .hint { color: var(--muted); font-size: .85rem; }
+.file-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.file-hidden:focus-visible + * , label.btn:has(+ .file-hidden:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+.range { width: 100%; min-height: 44px; }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
 .stage { display: flex; justify-content: center; }
 .stage.full { background: #000; align-items: center; height: 100vh; }

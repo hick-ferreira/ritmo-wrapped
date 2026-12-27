@@ -4,6 +4,7 @@ import type { Discovery } from '~/domain/discoveries'
 import { buildPlan, clampIndex, createPlan, defaultYear, moveScene, removeScene, restoreScene, setEdit, visibleIds, type StoryPlan } from '~/domain/story/plan'
 import type { Activity } from '~/domain/activities/types'
 import type { FormatId, PaletteId } from '~/design/tokens'
+import type { ScenePhoto } from '~/design/scenes/photo'
 
 type Source = { activities: readonly Readonly<Activity>[]; firstDate?: string; lastDate?: string; years: readonly number[] }
 
@@ -16,6 +17,8 @@ export function useStory(source: () => Source | undefined) {
   const signature = ref(true)
   /** 'auto': cada cena usa o bloco de cor da sua família; 'off': sempre o fundo da paleta. */
   const tone = ref<'auto' | 'off'>('auto')
+  /** Fotos escolhidas pelo usuário, por cena. Só em memória: somem ao fechar a página e nunca são gravadas nem enviadas. */
+  const photos = ref<Record<string, ScenePhoto>>({})
   const index = ref(0)
   const plan = ref<StoryPlan>(createPlan([]))
 
@@ -49,11 +52,13 @@ export function useStory(source: () => Source | undefined) {
   }
 
   return reactive({
-    year, includeIndoor, palette, format, signature, tone, index, plan, years, result, visible, removed, current, extraReason,
+    year, includeIndoor, palette, format, signature, tone, photos, index, plan, years, result, visible, removed, current, extraReason,
     go, next, prev,
     remove: (id: string) => { const cur = current.value?.id; apply(removeScene(plan.value, id), cur === id ? undefined : cur) },
     restore: (id: string) => apply(restoreScene(plan.value, id), id),
     move: (id: string, d: -1 | 1) => apply(moveScene(plan.value, id, d), id),
+    setPhoto: (id: string, p: ScenePhoto) => { photos.value = { ...photos.value, [id]: p } },
+    clearPhoto: (id: string) => { const { [id]: _drop, ...rest } = photos.value; photos.value = rest },
     edit: (id: string, field: 'title' | 'subtitle', text: string) => { plan.value = setEdit(plan.value, id, field, text) },
   })
 }

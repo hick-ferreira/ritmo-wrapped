@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { deflateSync } from 'node:zlib'
 import { EXPECTED, file, syntheticYear } from './data'
 import { csv, row } from '../fixtures/synthetic-garmin-csv'
 
@@ -18,7 +19,7 @@ async function guardNetwork(page: Page) {
 }
 async function importAndConfirm(page: Page, text?: string) {
   await page.goto('/')
-  await page.locator('input[type=file]').setInputFiles(file(text))
+  await page.locator('#arquivo-csv').setInputFiles(file(text))
   await page.getByRole('button', { name: 'Confirmar importação' }).click()
   await page.locator('.frame svg').waitFor({ timeout: 30_000 })
 }
@@ -30,7 +31,7 @@ test('importação: prévia mostra a contagem real e exige confirmação', async
   const net = await guardNetwork(page)
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  await page.locator('input[type=file]').setInputFiles(file())
+  await page.locator('#arquivo-csv').setInputFiles(file())
   const confirmar = page.getByRole('button', { name: 'Confirmar importação' })
   await expect(confirmar).toBeEnabled()
   await expect(page.locator('body')).toContainText('157') // 156 corridas + 1 pedal, e nada mais
@@ -43,7 +44,7 @@ test('importação: prévia mostra a contagem real e exige confirmação', async
 
 test('arquivo sem colunas reconhecíveis não pode ser confirmado', async ({ page }) => {
   await page.goto('/')
-  await page.locator('input[type=file]').setInputFiles(file('a,b,c\n1,2,3\n4,5,6\n', 'estranho.csv'))
+  await page.locator('#arquivo-csv').setInputFiles(file('a,b,c\n1,2,3\n4,5,6\n', 'estranho.csv'))
   await expect(page.getByRole('button', { name: 'Confirmar importação' })).toBeDisabled()
   await expect(page.locator('.msg.blocking, [role=alert]').first()).toBeVisible()
   await expect(page.locator('.frame')).toHaveCount(0)
@@ -51,7 +52,7 @@ test('arquivo sem colunas reconhecíveis não pode ser confirmado', async ({ pag
 
 test('arquivo vazio mostra erro compreensível em português', async ({ page }) => {
   await page.goto('/')
-  await page.locator('input[type=file]').setInputFiles(file('', 'vazio.csv'))
+  await page.locator('#arquivo-csv').setInputFiles(file('', 'vazio.csv'))
   await expect(page.locator('[role=alert], .msg.blocking').first()).toContainText(/vazio|nenhuma|não foi possível|erro/i)
   await expect(page.locator('.frame')).toHaveCount(0)
 })
@@ -159,7 +160,7 @@ test('privacidade: por padrão nada é gravado; "Lembrar" grava só o mínimo; a
   await page.reload()
   await page.locator('.frame svg').waitFor()
   await expect(page.getByText(/Abrimos os dados que você guardou neste navegador/)).toBeVisible()
-  await expect(page.locator('input[type=file]')).toHaveCount(0)
+  await expect(page.locator('#arquivo-csv')).toHaveCount(0)
   await page.getByRole('tab', { name: /Painel/ }).click()
   await expect(page.locator('.kpi').filter({ has: page.locator('dt', { hasText: /^Distância total$/ }) })).toContainText('1.300')
 
@@ -184,7 +185,7 @@ test('reimportar o mesmo arquivo não duplica atividades', async ({ page }) => {
   await page.reload()
   await page.locator('.frame svg').waitFor() // abre sozinho
   await page.getByRole('button', { name: 'Adicionar arquivo novo' }).first().click()
-  await page.locator('input[type=file]').setInputFiles(file())
+  await page.locator('#arquivo-csv').setInputFiles(file())
   await expect(page.getByText(/já estão entre elas/)).toContainText('157 das 157')
   await page.getByRole('button', { name: 'Confirmar importação' }).click()
   await page.locator('.frame svg').waitFor()
@@ -194,7 +195,7 @@ test('reimportar o mesmo arquivo não duplica atividades', async ({ page }) => {
 test('lembrar já na revisão: nas próximas visitas abre sozinho e só um arquivo novo é pedido', async ({ page }) => {
   const net = await guardNetwork(page)
   await page.goto('/')
-  await page.locator('input[type=file]').setInputFiles(file())
+  await page.locator('#arquivo-csv').setInputFiles(file())
   // Opt-in explícito, desligado por padrão, no momento de confirmar.
   const lembrar = page.getByLabel(/Lembrar neste navegador, para não precisar subir/)
   await expect(lembrar).not.toBeChecked()
@@ -207,7 +208,7 @@ test('lembrar já na revisão: nas próximas visitas abre sozinho e só um arqui
   // Nova visita: sem pedir arquivo.
   await page.reload()
   await page.locator('.frame svg').waitFor()
-  await expect(page.locator('input[type=file]')).toHaveCount(0)
+  await expect(page.locator('#arquivo-csv')).toHaveCount(0)
 
   // Arquivo novo (3 corridas que ainda não estão entre as guardadas): são somadas às guardadas (157 + 3 = 160).
   await page.getByRole('button', { name: 'Adicionar arquivo novo' }).first().click()
@@ -216,7 +217,7 @@ test('lembrar já na revisão: nas próximas visitas abre sozinho e só um arqui
     row({ type: 'Corrida', date: '2026-01-08 07:00:00', dist: '8.00', time: '00:40:00', moving: '00:40:00', speed: '5:00' }),
     row({ type: 'Corrida', date: '2026-01-11 07:00:00', dist: '12.00', time: '01:00:00', moving: '01:00:00', speed: '5:00' }),
   )
-  await page.locator('input[type=file]').setInputFiles(file(novo, 'novo.csv'))
+  await page.locator('#arquivo-csv').setInputFiles(file(novo, 'novo.csv'))
   await expect(page.getByText(/Nenhuma das atividades deste arquivo está entre elas/)).toBeVisible()
   await expect(page.getByText(/resultado: 160 atividades, 3 novas/)).toBeVisible()
   await page.getByRole('button', { name: 'Confirmar importação' }).click()
@@ -234,13 +235,13 @@ test('sem optar por lembrar, nada é guardado e a próxima visita pede o arquivo
   expect(await idbNames(page)).not.toContain('ritmo-wrapped')
   await page.reload()
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Seu ano em movimento')
-  await expect(page.locator('input[type=file]')).toHaveCount(1)
+  await expect(page.locator('#arquivo-csv')).toHaveCount(1)
 })
 
 test('celular (390 px): a opção de lembrar fica visível sem rolar, na revisão e depois de importar', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
-  await page.locator('input[type=file]').setInputFiles(file())
+  await page.locator('#arquivo-csv').setInputFiles(file())
   const caixa = page.getByLabel(/Lembrar neste navegador, para não precisar subir/)
   await expect(caixa).toBeVisible()
   const topo = await caixa.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
@@ -258,7 +259,7 @@ test('celular (390 px): a opção de lembrar fica visível sem rolar, na revisã
   await expect(page.getByLabel('Guardar os dados neste navegador')).toHaveCount(0)
   await page.reload()
   await page.locator('.frame svg').waitFor()
-  await expect(page.locator('input[type=file]')).toHaveCount(0)
+  await expect(page.locator('#arquivo-csv')).toHaveCount(0)
 })
 
 // ---------- Usabilidade no celular (docs/USABILIDADE.md, orçamentos B1 a B10) ----------
@@ -308,7 +309,7 @@ for (const vp of [{ w: 390, h: 664 }, { w: 360, h: 640 }, { w: 768, h: 1024 }]) 
   test(`celular ${vp.w}x${vp.h}: importação com resumo curto e Confirmar sempre à mão`, async ({ page }) => {
     await page.setViewportSize({ width: vp.w, height: vp.h })
     await page.goto('/')
-    await page.locator('input[type=file]').setInputFiles(file())
+    await page.locator('#arquivo-csv').setInputFiles(file())
     await page.getByRole('button', { name: 'Confirmar importação' }).waitFor()
     await page.waitForTimeout(300)
     const m = await page.evaluate(() => {
@@ -336,7 +337,7 @@ for (const vp of [{ w: 390, h: 664 }, { w: 360, h: 640 }, { w: 768, h: 1024 }]) 
 test('celular: arquivo com erro mantém Confirmar visível, desativado e com o motivo', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 664 })
   await page.goto('/')
-  await page.locator('input[type=file]').setInputFiles(file('a,b,c\n1,2,3\n4,5,6\n', 'estranho.csv'))
+  await page.locator('#arquivo-csv').setInputFiles(file('a,b,c\n1,2,3\n4,5,6\n', 'estranho.csv'))
   const confirmar = page.getByRole('button', { name: 'Confirmar importação' })
   await expect(confirmar).toBeDisabled()
   await expect(confirmar).toBeInViewport()
@@ -346,7 +347,7 @@ test('celular: arquivo com erro mantém Confirmar visível, desativado e com o m
 test('computador: tabelas de apoio abertas e a barra de confirmação fica no fluxo da página', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/')
-  await page.locator('input[type=file]').setInputFiles(file())
+  await page.locator('#arquivo-csv').setInputFiles(file())
   await page.getByRole('button', { name: 'Confirmar importação' }).waitFor()
   for (const d of await page.locator('details.fold').all()) await expect(d).toHaveAttribute('open', '')
   expect(await page.locator('.reviewbar').evaluate((el) => getComputedStyle(el).position)).toBe('static')
@@ -572,7 +573,7 @@ test('celular (390 px): sem rolagem horizontal da página em nenhuma tela', asyn
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
   expect(await overflow(page)).toBeLessThanOrEqual(0)
-  await page.locator('input[type=file]').setInputFiles(file())
+  await page.locator('#arquivo-csv').setInputFiles(file())
   await expect(page.getByRole('button', { name: 'Confirmar importação' })).toBeVisible()
   expect(await overflow(page)).toBeLessThanOrEqual(0)
   await page.getByRole('button', { name: 'Confirmar importação' }).click()
@@ -604,7 +605,7 @@ test('segurança: a política de conteúdo do navegador bloqueia qualquer saída
 test('mapeamento: coluna de distância com nome desconhecido pode ser indicada pelo usuário', async ({ page }) => {
   const renomeado = syntheticYear().replace('Distância', 'Percurso total')
   await page.goto('/')
-  await page.locator('input[type=file]').setInputFiles(file(renomeado))
+  await page.locator('#arquivo-csv').setInputFiles(file(renomeado))
   await expect(page.getByText(/Coluna de distância não encontrada/)).toBeVisible()
   await page.getByText('Ajustar colunas').click()
   await page.locator('#col-distance').selectOption({ label: 'Percurso total' })
@@ -615,4 +616,41 @@ test('mapeamento: coluna de distância com nome desconhecido pode ser indicada p
   await page.locator('.frame svg').waitFor()
   await page.getByRole('tab', { name: /Painel/ }).click()
   await expect(page.locator('.kpi').filter({ has: page.locator('dt', { hasText: /^Distância total$/ }) })).toContainText('1.300')
+})
+
+/** PNG sintético (listras) para testar a foto: gerado aqui, sem arquivo no repositório. */
+function stripesPng(w: number, h: number): Buffer {
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0 })
+  const crc = (b: Buffer) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff]! ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 }
+  const chunk = (t: string, d: Buffer) => { const len = Buffer.alloc(4); len.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]) }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2
+  const raw = Buffer.alloc((w * 3 + 1) * h)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = y * (w * 3 + 1) + 1 + x * 3; const on = Math.floor(x / 40) % 2 === 0; raw[o] = on ? 220 : 40; raw[o + 1] = on ? 90 : 120; raw[o + 2] = on ? 40 : 200 }
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+}
+
+test('foto: escolher, ajustar, aparecer no PNG exportado e nunca sair do navegador; arquivo que não é imagem dá erro claro', async ({ page }, info) => {
+  const net = await guardNetwork(page)
+  await importAndConfirm(page)
+  const foto = page.locator('#foto-cena')
+  await expect(foto).toHaveCount(1) // a cena de abertura comporta foto
+  await foto.setInputFiles({ name: 'listras.png', mimeType: 'image/png', buffer: stripesPng(900, 600) })
+  await expect(page.locator('.frame svg image')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Remover foto' })).toBeVisible()
+  const antes = await page.locator('.frame svg image').getAttribute('width')
+  await page.getByLabel('Aproximar').fill('2')
+  await page.getByLabel('Posição na horizontal').fill('0')
+  await expect(page.locator('.frame svg image')).not.toHaveAttribute('width', antes!)
+  // o PNG baixado usa o mesmo SVG e tem a dimensão exata
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Baixar esta cena/ }).click()])
+  const path = info.outputPath('foto.png'); await dl.saveAs(path)
+  expect(pngSize(path)).toMatchObject({ sig: [137, 80, 78, 71], w: 1080, h: 1920 })
+  // remover volta ao desenho sem foto
+  await page.getByRole('button', { name: 'Remover foto' }).click()
+  await expect(page.locator('.frame svg image')).toHaveCount(0)
+  // arquivo que não é imagem
+  await foto.setInputFiles({ name: 'nota.txt', mimeType: 'text/plain', buffer: Buffer.from('oi') })
+  await expect(page.getByRole('alert').filter({ hasText: 'não é uma imagem' })).toBeVisible()
+  expect(net.external).toEqual([])
+  expect(net.errors).toEqual([])
 })

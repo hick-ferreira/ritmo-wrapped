@@ -9,6 +9,7 @@ import { evaluateAll } from '../../domain/discoveries'
 import { qaDatasets } from '../../dev/qaFixtures'
 import { formatDayMonth } from '../../utils/dates'
 import { renderScene } from '../../design/scenes'
+import { PHOTO_SCENES, isUsablePhoto, photoLayout } from '../../design/scenes/photo'
 import { FORMATS, PALETTES, PALETTE_IDS, type FormatId } from '../../design/tokens'
 import { fitWrapped, heuristicMeasurer, wrap } from '../../design/text'
 import { TONE_IDS } from '../../design/tokens'
@@ -397,5 +398,80 @@ describe('direção de arte v2: blocos de cor e composições novas', () => {
   it('o tom automático é estável e a prévia continua igual à exportação (mesmo SVG)', () => {
     const d = sets[0]!.all.find((x) => x.id === 'opening')!
     expect(renderScene(d, { format: 'story', palette: 'mare', tone: 'auto' }).svg).toBe(renderScene(d, { format: 'story', palette: 'mare', tone: 'auto' }).svg)
+  })
+})
+
+describe('foto do usuário nos cards', () => {
+  // PNG 1×1 sintético: o conteúdo não importa, só que o data URL seja válido.
+  const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+  const photo = { dataUrl: PIXEL, width: 1200, height: 800, zoom: 1, x: 0.5, y: 0.5 }
+  const all = sets.flatMap((x) => x.all.map((d) => d))
+  const pick = (id: string) => all.find((d) => d.id === id)
+
+  it('o recorte cobre a caixa e respeita zoom e ponto focal', () => {
+    const box = { x: 100, y: 200, w: 400, h: 400 }
+    const base = photoLayout(photo, box) // 1200×800 cobrindo 400×400 → escala 0,5, imagem 600×400
+    expect([base.w, base.h]).toEqual([600, 400])
+    expect(base.x).toBe(100 - 100) // centro: sobra 200 px, metade à esquerda
+    const left = photoLayout({ ...photo, x: 0 }, box)
+    const right = photoLayout({ ...photo, x: 1 }, box)
+    expect(left.x).toBe(100)
+    expect(right.x).toBe(100 - 200)
+    const zoomed = photoLayout({ ...photo, zoom: 2 }, box)
+    expect([zoomed.w, zoomed.h]).toEqual([1200, 800])
+    // a imagem sempre cobre a caixa inteira (nunca deixa vazio)
+    for (const z of [1, 1.7, 3]) for (const fx of [0, 0.5, 1]) for (const fy of [0, 0.5, 1]) {
+      const l = photoLayout({ ...photo, zoom: z, x: fx, y: fy }, box)
+      expect(l.x).toBeLessThanOrEqual(box.x + 1e-9)
+      expect(l.y).toBeLessThanOrEqual(box.y + 1e-9)
+      expect(l.x + l.w).toBeGreaterThanOrEqual(box.x + box.w - 1e-9)
+      expect(l.y + l.h).toBeGreaterThanOrEqual(box.y + box.h - 1e-9)
+    }
+  })
+
+  it('só aceita imagem em data URL base64 reencodada (nada de endereço externo ou script)', () => {
+    expect(isUsablePhoto(photo)).toBe(true)
+    expect(isUsablePhoto({ ...photo, dataUrl: 'https://exemplo.com/a.jpg' })).toBe(false)
+    expect(isUsablePhoto({ ...photo, dataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' })).toBe(false)
+    expect(isUsablePhoto({ ...photo, dataUrl: 'data:image/png;base64,AAA" onload="x' })).toBe(false)
+    expect(isUsablePhoto({ ...photo, width: 0 })).toBe(false)
+    expect(isUsablePhoto(undefined)).toBe(false)
+  })
+
+  it('cenas de número grande mostram a foto dentro das margens, sem estourar o layout (o placar do encerramento só comporta foto no Stories)', () => {
+    for (const id of ['opening', 'closing', 'longest-run']) {
+      const d = pick(id)
+      if (!d) continue
+      for (const f of ['story', 'feed'] as const) {
+        if (id === 'closing' && f !== 'story') continue
+        const s = renderScene(d, { format: f, palette: 'noite-lima', tone: 'auto', photo })
+        expect(s.photoShown, `${id} ${f}`).toBe(true)
+        expect(s.overflow, `${id} ${f}`).toBe(false)
+        expect(s.svg).toContain('<image')
+        expect(s.svg).toContain('clip-path="url(#foto)"')
+        const m = s.svg.match(/<clipPath id="foto"><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/)!
+        const [x, y, w, h] = m.slice(1).map(Number)
+        const sf = FORMATS[f].safe
+        expect(x).toBeGreaterThanOrEqual(sf.left - 0.5)
+        expect(x + w).toBeLessThanOrEqual(FORMATS[f].width - sf.right + 0.5)
+        expect(y).toBeGreaterThanOrEqual(sf.top - 0.5)
+        expect(y + h).toBeLessThanOrEqual(FORMATS[f].height - sf.bottom + 0.5)
+        expect(s.alt).toContain('foto escolhida por você')
+      }
+    }
+  })
+
+  it('sem foto, ou em cena sem lugar para ela, o desenho não muda e a foto não é mencionada', () => {
+    const d = pick('opening')!
+    const sem = renderScene(d, { format: 'story', palette: 'noite-lima', tone: 'auto' })
+    expect(sem.photoShown).toBe(false)
+    expect(sem.svg).not.toContain('<image')
+    const outra = all.find((x) => !PHOTO_SCENES.has(x.id))!
+    const s = renderScene(outra, { format: 'story', palette: 'noite-lima', tone: 'auto', photo })
+    expect(s.photoShown).toBe(false)
+    expect(s.svg).not.toContain('<image')
+    const ruim = renderScene(d, { format: 'story', palette: 'noite-lima', tone: 'auto', photo: { ...photo, dataUrl: 'javascript:alert(1)' } })
+    expect(ruim.photoShown).toBe(false)
+    expect(ruim.svg).not.toContain('javascript')
   })
 })

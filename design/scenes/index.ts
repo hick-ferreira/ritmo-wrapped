@@ -3,6 +3,7 @@ import { formatShortRange } from '../../utils/dates'
 import { esc, fitWrapped, heuristicMeasurer, type Measurer } from '../text'
 import { FORMATS, LAYOUT, PALETTES, TYPE, FONT_STACK, autoTone, tonePalette, type FormatId, type PaletteId, type ToneId } from '../tokens'
 import { MIN_HERO, bigNumber, complementBlock, r, renderChartHero, txt, type HeroCtx } from './charts'
+import { PHOTO_SCENES, isUsablePhoto, photoMarkup, type ScenePhoto } from './photo'
 
 export type SceneOptions = {
   format: FormatId
@@ -13,6 +14,8 @@ export type SceneOptions = {
   /** Substituições editáveis de texto (nunca de números). */
   title?: string
   subtitle?: string
+  /** Foto do usuário (só nas cenas de `PHOTO_SCENES`); some em silêncio se a cena ou o formato não comportar (ver `Scene.photoShown`). */
+  photo?: ScenePhoto
   measure?: Measurer
   /** CSS com @font-face embutido, para o SVG ser autocontido. */
   fontCss?: string
@@ -25,6 +28,8 @@ export type Scene = {
   /** true se algum bloco não coube nos mínimos de tamanho (não deve ocorrer; usado nos testes). */
   overflow: boolean
   alt: string
+  /** true quando a foto pedida foi desenhada. */
+  photoShown: boolean
 }
 
 const EYEBROW: Record<NarrativeRole, string> = {
@@ -121,7 +126,25 @@ function renderSceneOnce(d: Discovery, o: SceneOptions): Scene {
   tFit.lines.forEach((l, i) => {
     body += txt(L, titleTop + tFit.size * 0.82 + i * tFit.size, l, { size: tFit.size, role: 'display', weight: 700, fill: pal.ink })
   })
-  const hctx: HeroCtx = { rect: heroRect, pal, measure, anchorBottom: heroFirst === false && special }
+  // Foto: no alto do herói (cena alta) ou ao lado do número (cena larga e baixa); sem lugar para as duas coisas, não aparece.
+  let numRect = heroRect
+  let photoShown = false
+  if (o.photo && PHOTO_SCENES.has(d.id) && isUsablePhoto(o.photo)) {
+    const g = 24
+    const minNum = d.chart?.kind === 'scoreboard' ? 440 : 250
+    let box: { x: number; y: number; w: number; h: number } | undefined
+    if (heroH - minNum - g >= 280) {
+      const ph = Math.min(heroH * 0.6, heroH - minNum - g)
+      box = { x: L, y: heroRect.y, w: innerW, h: ph }
+      numRect = { x: L, y: heroRect.y + ph + g, w: innerW, h: heroH - ph - g }
+    } else if (d.chart?.kind !== 'scoreboard' && heroH >= 300 && innerW >= 800) {
+      const pw = Math.round(innerW * 0.46)
+      box = { x: L, y: heroRect.y, w: pw, h: heroH }
+      numRect = { x: L + pw + g, y: heroRect.y, w: innerW - pw - g, h: heroH }
+    }
+    if (box) { body += photoMarkup(o.photo, box, 'foto'); photoShown = true }
+  }
+  const hctx: HeroCtx = { rect: numRect, pal, measure, anchorBottom: heroFirst === false && special }
   body += d.id === 'opening' || (d.id === 'closing' && !d.chart)
     ? bigNumber({ ...hctx, anchorBottom: false, center: true }, d.headline.value, d.headline.unit, o.format === 'story' ? 520 : 400)
     : renderChartHero(hctx, d.chart, d.headline)
@@ -133,12 +156,12 @@ function renderSceneOnce(d: Discovery, o: SceneOptions): Scene {
     body += txt(L, footTop + TYPE.footnote * 1.05 + i * TYPE.footnote * 1.35, l, { size: TYPE.footnote, weight: 400, fill: pal.muted })
   })
 
-  const alt = `${title}: ${d.headline.value}${d.headline.unit ? ' ' + d.headline.unit : ''}. ${explanation}`
+  const alt = `${title}: ${d.headline.value}${d.headline.unit ? ' ' + d.headline.unit : ''}. ${explanation}${photoShown ? ' Com foto escolhida por você.' : ''}`
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(alt)}" data-overflow="${overflow}" data-scene="${esc(d.id)}">`
     + `<title>${esc(title)}</title>`
     + (o.fontCss ? `<style>${o.fontCss}</style>` : '')
     + body + '</svg>'
   void r
   void FONT_STACK
-  return { svg, width: W, height: H, overflow, alt }
+  return { svg, width: W, height: H, overflow, alt, photoShown }
 }
