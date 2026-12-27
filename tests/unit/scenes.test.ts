@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { evaluateAll } from '../../domain/discoveries'
 import { qaDatasets } from '../../dev/qaFixtures'
+import { formatDayMonth } from '../../utils/dates'
 import { renderScene } from '../../design/scenes'
 import { FORMATS, PALETTES, PALETTE_IDS, type FormatId } from '../../design/tokens'
 import { fitWrapped, heuristicMeasurer, wrap } from '../../design/text'
@@ -73,7 +74,7 @@ describe('quebra de texto', () => {
 describe('cenas: todas as descobertas × formatos × paletas', () => {
   it('há descobertas suficientes nos conjuntos de QA para cobrir os gráficos', () => {
     const kinds = new Set(sets.flatMap(({ all }) => all.map((d) => d.chart?.kind ?? 'sem-grafico')))
-    for (const k of ['months', 'month-dots', 'mosaic', 'unit-stacks', 'streak', 'week', 'daypart', 'milestone', 'compare', 'ring']) expect(kinds.has(k as never), k).toBe(true)
+    for (const k of ['months', 'month-dots', 'mosaic', 'twins', 'ruler', 'clock', 'scatter', 'duo', 'streak', 'week', 'daypart', 'milestone', 'compare', 'ring']) expect(kinds.has(k as never), k).toBe(true)
   })
 
   it('SVG com dimensão exata, sem NaN/undefined, sem emoji, sem gradiente e sem overflow', () => {
@@ -196,9 +197,9 @@ describe('clareza dos cards exportados', () => {
   })
 
   it('dias da semana: toda barra mostra a sua contagem', () => {
-    const w = byId('weekday-habit')
-    const t = textOf(draw('weekday-habit').svg).split(' | ')
-    for (const c of (w.chart as { counts: number[] }).counts) expect(t, `contagem ${c}`).toContain(String(c))
+    const { d } = sets.flatMap(({ s, all }) => all.filter((x) => x.id === 'long-run-weekday').map((x) => ({ s, d: x })))[0]!
+    const t = textOf(renderScene(d, { format: 'story', palette: 'noite-lima', measure: heuristicMeasurer }).svg).split(' | ')
+    for (const c of (d.chart as { counts: number[] }).counts) expect(t, `contagem ${c}`).toContain(String(c))
   })
 
   it('comparação anual: barra do ano anterior inteiro quando cabe; senão o texto continua informando o total', () => {
@@ -292,16 +293,18 @@ describe('melhor ritmo: duas faixas no mesmo card', () => {
   })
 })
 
+/** Composições novas: direção de arte v2 e histórias de relações. */
+const NEW_IDS = ['year-in-numbers', 'consistency', 'main-sport', 'twin-runs', 'count-ruler', 'long-run-weekday', 'day-period-pace', 'clock-edges', 'distance-pace-scatter']
 describe('direção de arte v2: blocos de cor e composições novas', () => {
   const found = (id: string) => sets.flatMap(({ s, all }) => all.filter((d) => d.id === id).map((d) => ({ set: s.id, d })))
 
   it('os conjuntos de QA exercitam as quatro composições novas', () => {
-    for (const id of ['year-in-numbers', 'consistency', 'distance-bands', 'main-sport']) expect(found(id).length, id).toBeGreaterThan(0)
+    for (const id of NEW_IDS) expect(found(id).length, id).toBeGreaterThan(0)
   })
 
   it('formatos × paletas × tons: dimensão exata, sem valores inválidos, sem gradiente e sem overflow', () => {
     let n = 0
-    for (const id of ['year-in-numbers', 'consistency', 'distance-bands', 'main-sport']) for (const { set, d } of found(id)) for (const format of formats) for (const palette of PALETTE_IDS) for (const tone of [...TONE_IDS, 'auto' as const]) {
+    for (const id of NEW_IDS) for (const { set, d } of found(id)) for (const format of formats) for (const palette of PALETTE_IDS) for (const tone of [...TONE_IDS, 'auto' as const]) {
       const sc = renderScene(d, { format, palette, tone })
       const where = `${set}/${d.id}/${format}/${palette}/${tone}`
       expect(sc.width, where).toBe(FORMATS[format].width)
@@ -348,13 +351,35 @@ describe('direção de arte v2: blocos de cor e composições novas', () => {
     expect(sawOutside && sawPartial).toBe(true)
   })
 
-  it('pilhas: a legenda diz o valor de cada tijolo quando a pilha não cabe, e todas as contagens aparecem escritas', () => {
-    for (const { set, d } of found('distance-bands')) {
-      if (d.chart?.kind !== 'unit-stacks') throw new Error('gráfico errado')
-      const max = Math.max(...d.chart.bands.map((b) => b.count))
+  it('par de corridas: datas, distâncias, ritmos e o intervalo aparecem escritos, nos três formatos', () => {
+    for (const { set, d } of found('twin-runs')) {
+      if (d.chart?.kind !== 'twins') throw new Error('gráfico errado')
+      for (const format of formats) {
+        const sc = renderScene(d, { format, palette: 'noite-lima' })
+        for (const t of [d.chart.a.date.toUpperCase(), d.chart.b.date.toUpperCase(), d.chart.a.distance, d.chart.a.pace, d.chart.b.pace, d.chart.gapText]) expect(sc.svg, `${set}/${format}/${t}`).toContain(`>${t}<`)
+      }
+    }
+  })
+
+  it('régua: cada marco aparece com o número e a data', () => {
+    for (const { set, d } of found('count-ruler')) {
+      if (d.chart?.kind !== 'ruler') throw new Error('gráfico errado')
       const sc = renderScene(d, { format: 'story', palette: 'noite-lima' })
-      if (max > 14) expect(sc.svg, set).toMatch(/1 tijolo = \d+ (corridas|atividades)/)
-      for (const b of d.chart.bands) expect(sc.svg, set).toContain(`>${b.count}<`)
+      for (const m of d.chart.marks) { expect(sc.svg, `${set}/${m.label}`).toContain(`>${m.label}<`); expect(sc.svg, `${set}/${m.day}`).toContain(formatDayMonth(m.day)) }
+    }
+  })
+
+  it('relógio: os dois horários e as 24 horas da linha aparecem; nuvem de pontos: um círculo por corrida', () => {
+    for (const { set, d } of found('clock-edges')) {
+      if (d.chart?.kind !== 'clock') throw new Error('gráfico errado')
+      const sc = renderScene(d, { format: 'feed', palette: 'asfalto' })
+      for (const m of d.chart.markers) { expect(sc.svg, set).toContain(`>${m.time}<`); expect(sc.svg, set).toContain(`>${m.label}<`) }
+    }
+    for (const { set, d } of found('distance-pace-scatter')) {
+      if (d.chart?.kind !== 'scatter') throw new Error('gráfico errado')
+      const sc = renderScene(d, { format: 'story', palette: 'noite-lima' })
+      expect((sc.svg.match(/<circle /g) ?? []).length, set).toBe(d.chart.points.length)
+      for (const h of d.chart.highlights) expect(sc.svg, set).toContain(h.label)
     }
   })
 

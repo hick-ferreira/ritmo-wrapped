@@ -22,7 +22,9 @@ export const MIN_HERO: Record<string, number> = {
   'big-number': 240, 'monthly-bars': 380, 'calendar-grid': 400, 'streak-strip': 420, 'week-profile': 380,
   'hour-profile': 340, 'milestone-line': 400, 'comparison-bars': 300, 'progress-ring': 440,
   // month-dots: 2 linhas de meses (6 colunas no quadrado) + legenda + até 2 notas de mês parcial ≈ 440 px.
-  mosaic: 520, 'month-dots': 440, 'unit-stacks': 440,
+  mosaic: 520, 'month-dots': 440,
+  // Relações (docs/VISUAL_SYSTEM.md §18.4): dois painéis, régua com marcos, relógio de 24 h e nuvem de pontos.
+  twins: 460, ruler: 360, 'clock-line': 420, scatter: 520,
 }
 
 // ---------- número monumental ----------
@@ -307,36 +309,6 @@ function monthDots(c: HeroCtx, chart: Extract<ChartData, { kind: 'month-dots' }>
   return out
 }
 
-// ---------- direção de arte v2: pilhas de quadrados por faixa ----------
-function unitStacks(c: HeroCtx, chart: Extract<ChartData, { kind: 'unit-stacks' }>): string {
-  const { rect: R, pal } = c
-  const n = chart.bands.length
-  const labelH = 70, countH = 56, gap = 18
-  const colW = (R.w - gap * (n - 1)) / n
-  const max = Math.max(...chart.bands.map((b) => b.count), 1)
-  const plotH = R.h - labelH - countH - 56
-  const brickW = Math.min(colW * 0.7, 120), brickH = Math.min(brickW * 0.34, 34)
-  const step = brickH + 6
-  const rowsMax = Math.max(1, Math.floor(plotH / step))
-  const unit = Math.max(1, Math.ceil(max / rowsMax))
-  let out = ''
-  chart.bands.forEach((b, i) => {
-    const x = R.x + i * (colW + gap)
-    const hi = i === chart.highlight
-    const base = R.y + R.h - labelH
-    const full = Math.floor(b.count / unit), rest = (b.count % unit) / unit
-    const sx = x + (colW - brickW) / 2
-    for (let k = 0; k < full; k++) out += crect(sx, base - (k + 1) * step + 2, brickW, brickH, hi ? pal.accent : pal.muted, 6)
-    if (rest > 0) out += crect(sx, base - (full + 1) * step + 2 + brickH * (1 - rest), brickW, brickH * rest, hi ? pal.accent : pal.muted, 4)
-    out += rect(x, base + 8, colW, 4, pal.line)
-    const top = base - Math.ceil(b.count / unit) * step + 2
-    out += txt(x + colW / 2, Math.max(R.y + countH * 0.8, top - 14), String(b.count), { size: 44, role: 'display', weight: 700, fill: pal.ink, anchor: 'middle' })
-    out += txt(x + colW / 2, R.y + R.h - 14, b.label, { size: 30, role: 'display', weight: hi ? 700 : 600, fill: hi ? pal.ink : pal.muted, anchor: 'middle' })
-  })
-  if (unit > 1) out += txt(R.x + R.w, R.y + 4, `1 tijolo = ${unit} ${chart.unitName}`, { size: 28, fill: pal.muted, anchor: 'end' })
-  return out
-}
-
 // ---------- legenda ----------
 type LegendItem = { fill: string; label: string }
 const LEGEND_SIZE = 28
@@ -413,6 +385,153 @@ function calendar(c: HeroCtx, area: Rect, from: string, to: string, active: Set<
 
 const MONTH_SHORT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 
+// ---------- histórias de relações (docs/VISUAL_SYSTEM.md §18.4) ----------
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
+
+/**
+ * Duas corridas quase iguais: dois painéis (empilhados em área alta, lado a lado em área larga) com data, distância e ritmo,
+ * e uma linha com o intervalo entre elas. Primeiro painel na cor de destaque; segundo no tom de "linha".
+ */
+function twins(c: HeroCtx, chart: Extract<ChartData, { kind: 'twins' }>): string {
+  const { rect: R, pal, measure } = c
+  const gap = 20, padX = 32, padY = 26, noteH = 70
+  const stacked = R.h >= R.w * 0.62
+  const areaH = R.h - noteH
+  const bw = stacked ? R.w : (R.w - gap) / 2
+  const bh = stacked ? (areaH - gap) / 2 : areaH
+  let out = ''
+  ;[chart.a, chart.b].forEach((it, i) => {
+    const x = R.x + (stacked ? 0 : i * (bw + gap)), y = R.y + (stacked ? i * (bh + gap) : 0)
+    const ink = i === 0 ? pal.bg : pal.ink
+    out += crect(x, y, bw, bh, i === 0 ? pal.accent : pal.line)
+    const date = it.date.toUpperCase()
+    const labelSize = fitOneLine(date, bw - padX * 2 - date.length * 2, 32, 'display', 600, measure)
+    out += txt(x + padX, y + padY + labelSize * 0.8, date, { size: labelSize, role: 'display', weight: 600, fill: ink, ls: 2 })
+    const paceSize = Math.min(60, bh * 0.2)
+    const paceBase = y + bh - padY
+    const paceText = fitOneLine(it.pace, bw - padX * 2, paceSize, 'display', 600, measure)
+    out += txt(x + padX, paceBase, it.pace, { size: paceText, role: 'display', weight: 600, fill: ink })
+    const avail = bh - padY - 32 * 1.5 - padY - paceSize * 1.5
+    const maxW = bw - padX * 2
+    const widthAt = (s: number) => measure(it.distance, s, 'display', 700) + s * 0.14 + measure('km', s * 0.3, 'display', 600)
+    let size = Math.max(48, Math.min(stacked ? 190 : 150, avail / 0.74))
+    while (size > 48 && widthAt(size) > maxW) size -= 4
+    const base = paceBase - paceSize * 1.35
+    out += txt(x + padX, base, it.distance, { size, role: 'display', weight: 700, fill: ink })
+    out += txt(x + padX + measure(it.distance, size, 'display', 700) + size * 0.14, base, 'km', { size: size * 0.3, role: 'display', weight: 600, fill: ink })
+  })
+  const note = fitOneLine(chart.gapText, R.w, 44, 'display', 600, measure)
+  out += txt(R.x, R.y + R.h - 14, chart.gapText, { size: note, role: 'display', weight: 600, fill: pal.ink })
+  return out
+}
+
+/** Régua do período com marcos de contagem, alternando rótulos acima e abaixo do eixo para nunca se encostarem. */
+function ruler(c: HeroCtx, chart: Extract<ChartData, { kind: 'ruler' }>): string {
+  const { rect: R, pal, measure } = c
+  const x0 = dayNumber(chart.from)!, x1 = dayNumber(chart.to)!
+  const span = Math.max(x1 - x0, 1)
+  const px = (d: string) => R.x + 24 + clamp((dayNumber(d)! - x0) / span, 0, 1) * (R.w - 48)
+  const numSize = Math.min(96, R.h * 0.2), dateSize = 34
+  // O conjunto (rótulos acima e abaixo do eixo) fica centrado na área; o eixo nunca sobe além do que os rótulos de cima pedem.
+  const aboveExt = 44 + dateSize * 1.25 + numSize * 0.74 + 8
+  const belowExt = 68 + numSize * 0.74 + dateSize * 1.35 + 8
+  const axisY = R.y + Math.max(aboveExt, (R.h - (aboveExt + belowExt)) / 2 + aboveExt)
+  const xs = chart.marks.map((m) => px(m.day))
+  let out = rect(R.x, axisY - 4, R.w, 8, pal.line)
+  out += rect(Math.min(...xs), axisY - 4, Math.max(...xs) - Math.min(...xs), 8, pal.accent)
+  // As pontas do período não levam data: o rodapé da cena já diz de quando a quando, e uma data de ponta quase igual à de um marco só confunde.
+  chart.marks.forEach((m, i) => {
+    const above = i % 2 === 0
+    const date = formatDayMonth(m.day)
+    const w = Math.max(measure(m.label, numSize, 'display', 700), measure(date, dateSize, 'text', 400))
+    const lx = clamp(xs[i]!, R.x + w / 2, R.x + R.w - w / 2)
+    if (above) {
+      const dateBase = axisY - 44
+      out += rect(xs[i]! - 2, axisY - 36, 4, 32, pal.line)
+      out += txt(lx, dateBase, date, { size: dateSize, fill: pal.muted, anchor: 'middle' })
+      out += txt(lx, dateBase - dateSize * 1.25, m.label, { size: numSize, role: 'display', weight: 700, fill: pal.ink, anchor: 'middle' })
+    } else {
+      const numBase = axisY + 68 + numSize * 0.74
+      out += txt(lx, numBase, m.label, { size: numSize, role: 'display', weight: 700, fill: pal.ink, anchor: 'middle' })
+      out += txt(lx, numBase + dateSize * 1.35, date, { size: dateSize, fill: pal.muted, anchor: 'middle' })
+    }
+    out += `<circle cx="${r(xs[i]!)}" cy="${r(axisY)}" r="20" fill="${pal.ink}" stroke="${pal.accent}" stroke-width="8"/>`
+  })
+  return out
+}
+
+/** Linha de 24 h com a janela entre o horário mais cedo (bloco acima) e o mais tarde (bloco abaixo). */
+function clock(c: HeroCtx, chart: Extract<ChartData, { kind: 'clock' }>): string {
+  const { rect: R, pal, measure } = c
+  const trackH = 44
+  const trackY = R.y + R.h * 0.5 - trackH / 2
+  const midY = trackY + trackH / 2
+  const px = (min: number) => R.x + (clamp(min, 0, 1440) / 1440) * R.w
+  const ms = [...chart.markers].sort((a, b) => a.minutes - b.minutes)
+  const first = ms[0]!, last = ms.at(-1)!
+  let out = crect(R.x, trackY, R.w, trackH, pal.line, trackH / 2)
+  out += rect(px(first.minutes), trackY, px(last.minutes) - px(first.minutes), trackH, pal.accent)
+  for (const h of [6, 12, 18]) {
+    const x = px(h * 60)
+    out += rect(x - 1.5, trackY, 3, trackH, pal.bg)
+    // O rótulo da hora sai se o conector de um marcador passar por cima dele.
+    if (!ms.some((m) => Math.abs(px(m.minutes) - x) < 44)) out += txt(x, trackY + trackH + 34, `${h}h`, { size: 28, fill: pal.muted, anchor: 'middle' })
+  }
+  const topH = trackY - R.y - 24
+  const detailSize = 30, labelSize = 28
+  const size = clamp((topH - labelSize * 1.3 - detailSize * 1.4 - 16) / 0.8, 56, 120)
+  const block = (m: (typeof ms)[number], top: boolean) => {
+    const x = px(m.minutes)
+    const w = Math.max(measure(m.time, size, 'display', 700), measure(m.detail, detailSize, 'text', 400), measure(m.label, labelSize, 'display', 600) + 12)
+    const lx = clamp(x, R.x + w / 2, R.x + R.w - w / 2)
+    const labelBase = top ? R.y + labelSize * 0.9 : trackY + trackH + 70 + labelSize * 0.9
+    const timeBase = labelBase + 12 + size * 0.8
+    const detailBase = timeBase + detailSize * 1.5
+    out += top ? rect(x - 2, detailBase + 12, 4, midY - detailBase - 12, pal.line) : rect(x - 2, midY, 4, labelBase - labelSize - midY - 4, pal.line)
+    out += txt(lx, labelBase, m.label, { size: labelSize, role: 'display', weight: 600, fill: pal.accentTextSafe ? pal.accent : pal.muted, anchor: 'middle', ls: 2 })
+    out += txt(lx, timeBase, m.time, { size, role: 'display', weight: 700, fill: pal.ink, anchor: 'middle' })
+    out += txt(lx, detailBase, m.detail, { size: detailSize, fill: pal.muted, anchor: 'middle' })
+  }
+  block(first, true)
+  if (last !== first) block(last, false)
+  for (const m of ms) out += `<circle cx="${r(px(m.minutes))}" cy="${r(midY)}" r="26" fill="${pal.bg}" stroke="${pal.ink}" stroke-width="8"/>`
+  return out
+}
+
+/** Nuvem de pontos: distância (horizontal) por ritmo (vertical, mais rápido em cima). Os realces vão em destaque e na legenda. */
+function scatter(c: HeroCtx, chart: Extract<ChartData, { kind: 'scatter' }>): string {
+  const { rect: R, pal } = c
+  const items: LegendItem[] = [
+    ...chart.highlights.map((h) => ({ fill: pal.accent, label: h.label })),
+    { fill: pal.muted, label: 'cada ponto é uma gravação; mais alto = mais rápido' },
+  ]
+  const lgH = legendHeight(c, R.w, items)
+  const padL = 104, padB = 56, padT = 14
+  const plot = { x: R.x + padL, y: R.y + padT, w: R.w - padL - 14, h: R.h - lgH - 18 - padT - padB }
+  const kms = chart.points.map((p) => p.km), paces = chart.points.map((p) => p.pace)
+  const maxKm = Math.max(...kms)
+  const xStep = maxKm <= 10 ? 2 : maxKm <= 30 ? 5 : 10
+  const xMax = Math.max(xStep, Math.ceil(maxKm / xStep) * xStep)
+  const pMin = Math.floor(Math.min(...paces) / 30) * 30
+  const pMax = Math.max(pMin + 60, Math.ceil(Math.max(...paces) / 30) * 30)
+  const yStep = pMax - pMin <= 180 ? 30 : 60
+  const px = (km: number) => plot.x + (km / xMax) * plot.w
+  const py = (p: number) => plot.y + ((p - pMin) / (pMax - pMin)) * plot.h
+  let out = ''
+  for (let p = pMin; p <= pMax; p += yStep) {
+    out += rect(plot.x, py(p) - 1, plot.w, 2, pal.line)
+    out += txt(R.x, py(p) + 10, mmss(p), { size: 28, fill: pal.muted })
+  }
+  for (let k = 0; k <= xMax; k += xStep) out += txt(px(k), plot.y + plot.h + 42, k === xMax ? `${k} km` : String(k), { size: 28, fill: pal.muted, anchor: k === 0 ? 'start' : k === xMax ? 'end' : 'middle' })
+  const hi = new Set(chart.highlights.map((h) => h.index))
+  const dot = chart.points.length > 200 ? 6 : 8
+  chart.points.forEach((p, i) => { if (!hi.has(i)) out += `<circle cx="${r(px(p.km))}" cy="${r(py(p.pace))}" r="${dot}" fill="${pal.muted}"/>` })
+  chart.points.forEach((p, i) => { if (hi.has(i)) out += `<circle cx="${r(px(p.km))}" cy="${r(py(p.pace))}" r="16" fill="${pal.accent}" stroke="${pal.bg}" stroke-width="5"/>` })
+  out += legend(c, R.x, R.y + R.h - lgH, R.w, items).svg
+  return out
+}
+
 // ---------- composições por tipo de gráfico ----------
 export function renderChartHero(c: HeroCtx, chart: ChartData | undefined, headline: { value: string; unit?: string }): string {
   const R = c.rect
@@ -437,8 +556,14 @@ export function renderChartHero(c: HeroCtx, chart: ChartData | undefined, headli
       const notes = chart.months.filter((m) => m.partial).map((m) => `* ${m.label}: dados só ${m.partial}`)
       return monthDots(c, chart, items, notes)
     }
-    case 'unit-stacks':
-      return unitStacks(c, chart)
+    case 'twins':
+      return twins(c, chart)
+    case 'ruler':
+      return ruler(c, chart)
+    case 'clock':
+      return clock(c, chart)
+    case 'scatter':
+      return scatter(c, chart)
     case 'week':
       return bars(c, chart.labels.map((l, i) => ({ label: l, value: chart.counts[i] })), chart.highlight, formatInteger(chart.counts[chart.highlight]!), { labelAll: (v) => formatInteger(v) })
     case 'calendar': {

@@ -2,12 +2,12 @@ import type { Activity } from '../activities/types'
 import { ACTIVITY_TYPE_LABELS, isRunningType } from '../activities/labels'
 import { isPositiveFinite } from '../activities/validation'
 import {
-  DAY_PART_LABEL, DISTANCE_BUCKETS, aggregatePace, biggestDay, biggestWeek, busiestMonth, compareYearOverYear, filterActivities, summarize,
+  DISTANCE_BUCKETS, aggregatePace, biggestDay, biggestWeek, busiestMonth, compareYearOverYear, filterActivities, summarize,
   EVEREST_METERS, MARATHON_METERS, daysAndHours, elevationSummary, equivalences, fastestAveragePace, firstLongRun, longestActivity, longestDayStreak,
-  longestGap, longestWeekStreak, milestoneCrossings, monthlySeries, paceEvolution, startTimeProfile,
-  sessionKey, weekdayProfile,
+  longestGap, longestWeekStreak, milestoneCrossings, monthlySeries, paceEvolution,
+  sessionKey,
 } from '../statistics'
-import { addDays, dayKey, daysBetween, formatDayMonth, formatDayMonthShort, monthName, weekdayName, weekStartKey } from '../../utils/dates'
+import { addDays, dayKey, daysBetween, formatDayMonth, formatDayMonthShort, hourOf, monthName, parseLocalIso, weekdayIndex, weekdayName, weekStartKey } from '../../utils/dates'
 import { formatHours, formatInteger, formatKm, formatKmValue, formatPace, formatPercentChange } from '../../utils/formatters'
 import { COL, baseLimitations, confidenceFor, type Ctx, type Rule, type RuleResult } from './context'
 import type { ChartData, Complement, Discovery } from './types'
@@ -390,45 +390,6 @@ const weekStreak: Rule = {
   },
 }
 
-const weekdayHabit: Rule = {
-  id: 'weekday-habit',
-  run: (ctx) => {
-    const p = weekdayProfile(ctx.acts)
-    if (!p || p.total < 20) return 'menos de 20 atividades'
-    if (p.ratioToUniform < 1.3) return `nenhum dia se destaca (líder com ${p.ratioToUniform.toFixed(2).replace('.', ',')}× a média; mínimo 1,3×)`
-    const second = [...p.counts].sort((a, b) => b - a)[1]!
-    if (p.counts[p.leader]! < second * 1.15) return 'empate entre dias da semana: o líder não passa o segundo colocado em 15%'
-    const name = weekdayName(p.leader)!
-    return make(ctx, {
-      id: 'weekday-habit', role: 'descoberta', family: 'habit-weekday', title: `${cap(name)} é o seu dia`,
-      headline: { value: formatInteger(p.counts[p.leader]!), unit: `de ${formatInteger(p.total)} atividades` }, rawValue: p.counts[p.leader]!, visual: 'week-profile',
-      score: clamp(55 + (p.ratioToUniform - 1.3) * 40, 0, 85),
-      explanation: `${pct(p.leaderShare)} das atividades foram ${onWeekday(p.leader)}.`,
-      metric: 'Atividades por dia da semana local', used: p.total, excluded: 0, cols: [COL.date],
-      limits: ['Descreve o hábito observado nos dados; não indica preferência.'],
-      chart: { kind: 'week', labels: WEEKDAY_LABELS, counts: p.counts, highlight: p.leader },
-    })
-  },
-}
-
-const timeOfDay: Rule = {
-  id: 'time-of-day',
-  run: (ctx) => {
-    const p = startTimeProfile(ctx.acts)
-    if (!p || p.total < 20) return 'menos de 20 atividades'
-    if (p.leaderShare < 0.5) return `nenhuma faixa de horário reúne metade das atividades (líder com ${pct(p.leaderShare)})`
-    return make(ctx, {
-      id: 'time-of-day', role: 'descoberta', family: 'habit-daytime', title: 'Seu horário',
-      headline: { value: pct(p.leaderShare), unit: 'das atividades' }, rawValue: p.leaderShare, visual: 'hour-profile',
-      score: clamp(55 + (p.leaderShare - 0.5) * 60, 0, 85),
-      explanation: `${pct(p.leaderShare)} das atividades começaram ${DAY_PART_LABEL[p.leader]}.`,
-      metric: 'Faixa do horário de início (relógio local)', used: p.total, excluded: 0, cols: [COL.date],
-      limits: ['Horário do relógio do aparelho, sem conversão de fuso.'],
-      chart: { kind: 'daypart', labels: ['madrugada', 'manhã', 'tarde', 'noite'], counts: [p.counts.madrugada, p.counts.manha, p.counts.tarde, p.counts.noite], highlight: ['madrugada', 'manha', 'tarde', 'noite'].indexOf(p.leader) },
-    })
-  },
-}
-
 const comeback: Rule = {
   id: 'comeback',
   run: (ctx) => {
@@ -723,46 +684,264 @@ const yearInNumbers: Rule = {
   },
 }
 
-/** Faixas fixas de distância por corrida (km): menos de 5, de 5 a menos de 10, de 10 a menos de 15, de 15 a menos de 21, 21 ou mais. */
-const BAND_EDGES = [5, 10, 15, 21]
-const BAND_LABELS = ['< 5', '5–10', '10–15', '15–21', '21+']
-const BAND_TEXT = ['menos de 5', '5 a 10', '10 a 15', '15 a 21', '21 ou mais']
+// ---------- histórias de relações (docs/DATA_CONTRACT.md §13) ----------
+/** Distância e ritmo só se comparam dentro de uma modalidade: 35 km de bicicleta e 10 km de corrida não são comparáveis. */
+const MIXED_SPORTS = 'o recorte mistura modalidades: distâncias e ritmos de esportes diferentes não se comparam'
+const mixedSports = (ctx: Ctx) => ctx.acts.some((a) => !isRunningType(a.normalizedType))
+const paceOf = (a: Activity) => (isPositiveFinite(a.averagePaceSecondsPerKm) ? a.averagePaceSecondsPerKm : undefined)
+const noun = (ctx: Ctx, n = 2) => countNoun(ctx, n)
+/** Contagem de gravações (cada atividade do arquivo), diferente de "corridas" do app, que contam um dia como uma só. */
+const rec = (ctx: Ctx, n = 2) => (ctx.scopeName === 'Corrida' ? (n === 1 ? 'gravação' : 'gravações') : countNoun(ctx, n))
+const fmtMin = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+const minutesOfDay = (iso: string) => { const p = parseLocalIso(iso); return p ? p.hour * 60 + p.minute : undefined }
 
-const distanceBands: Rule = {
-  id: 'distance-bands',
+/** Par de corridas de 3 km ou mais, em dias diferentes, com distância (até 1%) e ritmo (até 3 s/km) quase iguais. */
+const twinRuns: Rule = {
+  id: 'twin-runs',
   run: (ctx) => {
-    // Faixas de quilômetros só fazem sentido numa modalidade: 35 km de bicicleta e 10 km de corrida não se comparam.
-    if (ctx.acts.some((a) => !isRunningType(a.normalizedType))) return 'o recorte mistura modalidades: distâncias de esportes diferentes não se comparam'
-    // Uma corrida por dia local (as partes do mesmo dia somam), igual à contagem do restante do app.
-    const perSession = new Map<string, number>()
-    for (const a of ctx.withDistance) perSession.set(sessionKey(a), (perSession.get(sessionKey(a)) ?? 0) + a.distanceMeters!)
-    const sessions = [...perSession.values()]
-    if (sessions.length < 10) return `só ${sessions.length} ${sessions.length === 1 ? 'corrida' : 'corridas'} com distância (mínimo 10)`
-    const counts = BAND_LABELS.map(() => 0)
-    for (const m of sessions) {
-      const km = m / 1000
-      const i = BAND_EDGES.findIndex((e) => km < e)
-      counts[i === -1 ? BAND_EDGES.length : i]!++
+    if (mixedSports(ctx)) return MIXED_SPORTS
+    const list = ctx.withDistance
+      .filter((a) => a.distanceMeters! >= 3000 && paceOf(a) !== undefined && dayKey(a.startDate))
+      .sort((a, b) => (a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : a.id < b.id ? -1 : 1))
+    if (list.length < 20) return `só ${list.length} ${rec(ctx, list.length)} de 3 km ou mais com ritmo (mínimo 20)`
+    let best: { a: Activity; b: Activity; score: number } | undefined
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i]!, b = list[j]!
+        if (dayKey(a.startDate) === dayKey(b.startDate)) continue
+        const dist = Math.abs(a.distanceMeters! - b.distanceMeters!) / a.distanceMeters!
+        const pace = Math.abs(paceOf(a)! - paceOf(b)!)
+        if (dist > 0.01 || pace > 3) continue
+        const score = dist * 100 + pace
+        if (!best || score < best.score) best = { a, b, score }
+      }
     }
-    if (counts.filter((c) => c > 0).length < 2) return 'todas as corridas caem numa só faixa de distância'
-    const max = Math.max(...counts)
-    const share = max / sessions.length
-    if (share > 0.85) return 'mais de 85% das corridas numa só faixa: não há variedade para contar'
-    const top = counts.indexOf(max)
-    const noun = countNoun(ctx, 2)
+    if (!best) return 'nenhum par de corridas com distância (até 1% de diferença) e ritmo (até 3 s/km) quase iguais'
+    const { a, b } = best
+    const [da, db] = [formatKmValue(a.distanceMeters!), formatKmValue(b.distanceMeters!)]
+    const [pa, pb] = [formatPace(Math.round(paceOf(a)!)), formatPace(Math.round(paceOf(b)!))]
+    const same = da === db && pa === pb
+    const gap = daysBetween(dayKey(a.startDate)!, dayKey(b.startDate)!)!
+    const [dateA, dateB] = [formatDayMonth(dayKey(a.startDate)!), formatDayMonth(dayKey(b.startDate)!)]
+    const gapText = `${formatInteger(gap)} ${gap === 1 ? 'dia' : 'dias'} entre as duas`
     return make(ctx, {
-      id: 'distance-bands', role: 'descoberta', family: 'distance-mix', title: `Suas ${noun} por distância`,
-      headline: { value: BAND_LABELS[top]!, unit: 'km é a faixa mais comum' }, rawValue: max, visual: 'unit-stacks',
-      score: clamp(45 + 30 * (1 - share), 45, 75),
-      explanation: `A faixa de ${BAND_TEXT[top]} km foi a mais comum: ${formatInteger(max)} de ${formatInteger(sessions.length)} ${noun} (${pct(share)}).`,
-      cardText: `Faixa mais comum: ${BAND_TEXT[top]} km, com ${formatInteger(max)} ${noun}.`,
-      metric: 'Distância somada por corrida (as do mesmo dia valem uma), agrupada em faixas fixas de quilômetros',
+      id: 'twin-runs', role: 'descoberta', family: 'twins', title: same ? 'Duas corridas iguais' : 'Duas corridas quase iguais',
+      headline: { value: formatInteger(gap), unit: gap === 1 ? 'dia entre as duas' : 'dias entre as duas' }, rawValue: gap, visual: 'twins',
+      score: same ? 84 : 68,
+      explanation: same
+        ? `Em ${dateA} e em ${dateB}: ${da} km a ${pa} nas duas. Foram ${gapText.replace(' entre as duas', '')} de diferença.`
+        : `Em ${dateA}: ${da} km a ${pa}. Em ${dateB}: ${db} km a ${pb}. Foram ${gapText.replace(' entre as duas', '')} de diferença.`,
+      cardText: same ? 'A mesma distância e o mesmo ritmo, em dias diferentes.' : 'Distância e ritmo quase iguais, em dias diferentes.',
+      metric: 'Par de atividades de 3 km ou mais com distância e ritmo médio (informado pelo Garmin) mais próximos',
+      used: list.length, excluded: ctx.acts.length - ctx.withDistance.filter((x) => paceOf(x) !== undefined).length, cols: [COL.distance, COL.date, COL.pace],
+      limits: [
+        'O par é o mais próximo entre todas as corridas de 3 km ou mais do período, com diferença de até 1% na distância e de até 3 s/km no ritmo; em empate, vale o par mais antigo.',
+        'Distância e ritmo iguais não significam o mesmo percurso nem o mesmo esforço: o arquivo não tem trajeto.',
+      ],
+      subjectActivityIds: [a.id, b.id],
+      chart: { kind: 'twins', a: { date: dateA, distance: da, pace: pa }, b: { date: dateB, distance: db, pace: pb }, gapText },
+    })
+  },
+}
+
+/** Marcos de contagem (100ª, 200ª, 300ª corrida…) numa régua do período. */
+const RULER_STEPS = [10, 20, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000]
+const countRuler: Rule = {
+  id: 'count-ruler',
+  run: (ctx) => {
+    const first = new Map<string, string>()
+    for (const a of ctx.acts) {
+      const k = sessionKey(a), d = dayKey(a.startDate)
+      if (!d) continue
+      if (!first.has(k) || d < first.get(k)!) first.set(k, d)
+    }
+    const days = [...first.values()].sort()
+    const total = days.length
+    if (total < 30) return `só ${total} ${noun(ctx, total)} (mínimo 30)`
+    const step = [...RULER_STEPS].reverse().find((s) => Math.floor(total / s) >= 3)
+    if (!step) return 'menos de 3 marcos de contagem no período'
+    const marks = Array.from({ length: Math.floor(total / step) }, (_, i) => ({ n: (i + 1) * step, day: days[(i + 1) * step - 1]! }))
+    const gaps = marks.slice(1).map((m, i) => daysBetween(marks[i]!.day, m.day)!)
+    const [lo, hi] = [Math.min(...gaps), Math.max(...gaps)]
+    const gapText = lo === hi ? `${formatInteger(lo)} dias` : `${formatInteger(lo)} a ${formatInteger(hi)} dias`
+    const list = marks.map((m) => `a ${m.n}ª em ${formatDayMonth(m.day)}`)
+    return make(ctx, {
+      id: 'count-ruler', role: 'consistencia', family: 'cadence-year', title: `De ${formatInteger(step)} em ${formatInteger(step)} ${noun(ctx)}`,
+      headline: { value: formatInteger(total), unit: `${noun(ctx)} no período` }, rawValue: total, visual: 'ruler', score: 64,
+      explanation: `${cap(list.slice(0, -1).join(', '))} e ${list.at(-1)}. Entre um marco e outro passaram ${gapText}.`,
+      cardText: `Entre um marco e outro passaram ${gapText}.`,
+      metric: 'Posição de cada marco na contagem de atividades do período, em ordem de data (as do mesmo dia valem uma)',
+      used: ctx.acts.length, excluded: 0, cols: [COL.date, COL.type],
+      limits: [
+        `Marcos de ${formatInteger(step)} em ${formatInteger(step)}, escolhidos para dar pelo menos 3 no período; o total é ${formatInteger(total)}.`,
+        ...(ctx.scopeName === 'Corrida' ? ['Corridas feitas em partes no mesmo dia contam como uma.'] : []),
+        'A régua mostra datas, não regularidade: o intervalo entre marcos é a média de dias, não um ritmo de treino.',
+      ],
+      chart: { kind: 'ruler', from: ctx.period.from, to: ctx.period.to, marks: marks.map((m) => ({ label: `${m.n}ª`, day: m.day })) },
+    })
+  },
+}
+
+/** Dia da semana em que concentram as corridas longas (10 km ou mais; limite fixo). */
+const LONG_RUN_KM = 10
+const longRunWeekday: Rule = {
+  id: 'long-run-weekday',
+  run: (ctx) => {
+    if (mixedSports(ctx)) return MIXED_SPORTS
+    // Cada gravação conta sozinha: 6 km de manhã e 4 km à noite não são um longão (mesmo critério de "maior numa só gravação").
+    const long = ctx.withDistance
+      .filter((a) => a.distanceMeters! >= LONG_RUN_KM * 1000)
+      .map((a) => ({ day: dayKey(a.startDate) }))
+      .filter((s): s is { day: string } => !!s.day)
+    if (long.length < 10) return `só ${long.length} ${rec(ctx, long.length)} de ${LONG_RUN_KM} km ou mais (mínimo 10)`
+    const counts = new Array(7).fill(0) as number[]
+    for (const s of long) counts[weekdayIndex(s.day)!]!++
+    const leader = counts.indexOf(Math.max(...counts))
+    const second = [...counts].sort((x, y) => y - x)[1]!
+    const share = counts[leader]! / long.length
+    if (share < 0.4) return `nenhum dia da semana reúne 40% das ${rec(ctx)} de ${LONG_RUN_KM} km ou mais (líder com ${pct(share)})`
+    if (counts[leader]! < second * 1.15) return 'empate entre dias da semana: o líder não passa o segundo colocado em 15%'
+    // Ritmo médio por dia da semana (tempo ÷ distância), só entre dias com pelo menos 15 atividades.
+    const byDay: Activity[][] = Array.from({ length: 7 }, () => [])
+    for (const a of ctx.withDistance) { const d = dayKey(a.startDate); if (d) byDay[weekdayIndex(d)!]!.push(a) }
+    const paces = byDay.map((l) => (l.length >= 15 ? aggregatePace(l).secondsPerKm : undefined))
+    const known = paces.filter((p): p is number => p !== undefined)
+    const fastest = known.length >= 3 && paces[leader] !== undefined && paces[leader] === Math.min(...known)
+    const paceSentence = fastest ? ` Também foi o dia com o ritmo médio mais rápido (${formatPace(paces[leader]!)}), entre os dias com 15 atividades ou mais.` : ''
+    const name = weekdayName(leader)!
+    const art = leader >= 5 ? 'O' : 'A'
+    return make(ctx, {
+      id: 'long-run-weekday', role: 'descoberta', family: 'habit-weekday', title: `${art} ${name} é o dia do longão`,
+      headline: { value: formatInteger(counts[leader]!), unit: `de ${formatInteger(long.length)} ${rec(ctx)} de ${LONG_RUN_KM} km ou mais` }, rawValue: counts[leader]!, visual: 'week-profile',
+      score: clamp(60 + (share - 0.4) * 60, 60, 86),
+      explanation: `${formatInteger(counts[leader]!)} das ${formatInteger(long.length)} ${rec(ctx)} de ${LONG_RUN_KM} km ou mais (${pct(share)}) foram ${onWeekday(leader)}.${paceSentence}`,
+      cardText: `${pct(share)} das ${rec(ctx)} de ${LONG_RUN_KM} km ou mais foram ${onWeekday(leader)}.${paceSentence}`,
+      metric: `Gravações de ${LONG_RUN_KM} km ou mais por dia da semana local (cada atividade do arquivo conta uma vez)`,
       used: ctx.withDistance.length, excluded: ctx.acts.length - ctx.withDistance.length, cols: [COL.distance, COL.date],
       limits: [
-        'Faixas: menos de 5 km, de 5 a menos de 10, de 10 a menos de 15, de 15 a menos de 21 e 21 km ou mais.',
-        ...(ctx.scopeName === 'Corrida' ? ['Corridas feitas em partes no mesmo dia contam como uma, com a distância somada.'] : []),
+        `"Longão" aqui é só uma gravação de ${LONG_RUN_KM} km ou mais numa só atividade (limite fixo); o arquivo não diz qual era o treino planejado.`,
+        'Descreve o que aconteceu nos dados; não indica preferência nem explica o motivo.',
       ],
-      chart: { kind: 'unit-stacks', bands: BAND_LABELS.map((label, i) => ({ label, count: counts[i]! })), highlight: top, unitName: noun },
+      chart: { kind: 'week', labels: WEEKDAY_LABELS, counts, highlight: leader },
+    })
+  },
+}
+
+/** Ritmo médio nos dois períodos do dia com mais corridas (pelo menos 15 em cada). */
+const DAY_PARTS = [
+  { id: 'madrugada', label: 'Madrugada', phrase: 'de madrugada', from: 0, to: 6 },
+  { id: 'manha', label: 'Manhã', phrase: 'de manhã', from: 6, to: 12 },
+  { id: 'tarde', label: 'Tarde', phrase: 'à tarde', from: 12, to: 18 },
+  { id: 'noite', label: 'Noite', phrase: 'à noite', from: 18, to: 24 },
+] as const
+const dayPeriodPace: Rule = {
+  id: 'day-period-pace',
+  run: (ctx) => {
+    if (mixedSports(ctx)) return MIXED_SPORTS
+    const groups = DAY_PARTS.map((p) => {
+      const list = ctx.withDistance.filter((a) => { const h = hourOf(a.startDate); return h !== undefined && h >= p.from && h < p.to })
+      const agg = aggregatePace(list)
+      return { ...p, count: agg.activitiesUsed, pace: agg.secondsPerKm }
+    }).filter((g) => g.pace !== undefined && g.count >= 15)
+    if (groups.length < 2) return 'menos de 2 períodos do dia com 15 atividades ou mais'
+    const two = [...groups].sort((x, y) => y.count - x.count).slice(0, 2).sort((x, y) => x.from - y.from)
+    const [a, b] = [two[0]!, two[1]!]
+    const [pa, pb] = [Math.round(a.pace!), Math.round(b.pace!)]
+    const diff = Math.abs(pa - pb)
+    const [fast, slow] = pa <= pb ? [a, b] : [b, a]
+    const near = diff < 10
+    const fmt = (g: typeof a) => `${formatPace(Math.round(g.pace!))} (${formatInteger(g.count)} ${rec(ctx, g.count)})`
+    return make(ctx, {
+      id: 'day-period-pace', role: 'ritmo', family: 'habit-daytime', title: `${a.label} ou ${b.label.toLowerCase()}?`,
+      headline: { value: formatPace(Math.round(fast.pace!)).replace('/km', ''), unit: `/km ${fast.phrase}` }, rawValue: diff, visual: 'comparison-bars',
+      score: near ? 56 : clamp(58 + diff / 2, 58, 80),
+      explanation: near
+        ? `O ritmo médio ficou quase igual: ${a.phrase}, ${fmt(a)}; ${b.phrase}, ${fmt(b)}. Diferença de ${diff} s/km.`
+        : `${cap(fast.phrase)} o ritmo médio foi ${fmt(fast)}, ${diff} s/km mais rápido que ${slow.phrase}, ${fmt(slow)}.`,
+      cardText: near ? `Quase igual: diferença de ${diff} s/km.` : `${cap(fast.phrase)}: ${diff} s/km mais rápido.`,
+      metric: 'Ritmo médio por período do horário de início (tempo cronometrado ÷ distância somada)',
+      timeBasis: 'timer', used: ctx.withDistance.length, excluded: ctx.acts.length - ctx.withDistance.length,
+      cols: [COL.distance, COL.timer, COL.date],
+      limits: [
+        'Madrugada: antes das 6 h; manhã: 6 h às 12 h; tarde: 12 h às 18 h; noite: a partir das 18 h. Só entram períodos com 15 atividades ou mais, e a comparação usa os dois com mais atividades.',
+        'Os períodos têm distâncias e tipos de treino diferentes: a diferença é observada e não mostra que o horário muda o ritmo.',
+      ],
+      chart: { kind: 'duo', rows: [a, b].map((g) => ({ label: g.label.toUpperCase(), value: formatPace(Math.round(g.pace!)).replace('/km', ''), unit: '/km', detail: `${formatInteger(g.count)} ${rec(ctx, g.count)}` })) },
+    })
+  },
+}
+
+/** Horário de início mais cedo e mais tarde do período. */
+const clockEdges: Rule = {
+  id: 'clock-edges',
+  run: (ctx) => {
+    const list = ctx.acts.map((a) => ({ a, m: minutesOfDay(a.startDate) })).filter((x): x is { a: Activity; m: number } => x.m !== undefined)
+    if (list.length < 20) return `só ${list.length} ${noun(ctx, list.length)} com horário de início (mínimo 20)`
+    const midnight = list.filter((x) => x.a.startDate.slice(11, 19) === '00:00:00').length
+    if (midnight / list.length > 0.3) return 'o arquivo não traz o horário de início de boa parte das atividades'
+    const byTime = [...list].sort((x, y) => x.m - y.m || (x.a.startDate < y.a.startDate ? -1 : 1))
+    const early = byTime[0]!
+    const late = [...byTime].reverse().find((x) => x.m === byTime.at(-1)!.m)!
+    // Em empate no mais tarde, vale a atividade mais antiga.
+    const latest = byTime.filter((x) => x.m === late.m).sort((x, y) => (x.a.startDate < y.a.startDate ? -1 : 1))[0]!
+    if (latest.m - early.m < 120) return 'todas as atividades começaram numa janela de menos de 2 horas'
+    const detail = (x: { a: Activity }) => `${formatDayMonth(dayKey(x.a.startDate)!)}${isPositiveFinite(x.a.distanceMeters) ? ` · ${formatKm(x.a.distanceMeters)}` : ''}`
+    const sentence = (x: { a: Activity; m: number }, word: string) => `${word} começou às ${fmtMin(x.m)}, em ${formatDayMonth(dayKey(x.a.startDate)!)}${isPositiveFinite(x.a.distanceMeters) ? ` (${formatKm(x.a.distanceMeters)})` : ''}`
+    const one = noun(ctx, 1)
+    return make(ctx, {
+      id: 'clock-edges', role: 'descoberta', family: 'clock-day', title: 'As pontas do relógio',
+      headline: { value: fmtMin(early.m), unit: `${one} mais cedo` }, rawValue: early.m, visual: 'clock-line', score: 55,
+      explanation: `${cap(sentence(early, `A ${one} mais cedo`))}; ${sentence(latest, `a mais tarde`)}.`,
+      cardText: `Do ${fmtMin(early.m)} ao ${fmtMin(latest.m)}: a janela de horários em que você começou ${noun(ctx)}.`,
+      metric: 'Menor e maior horário de início (relógio local) entre as atividades do período',
+      used: list.length, excluded: ctx.acts.length - list.length, cols: [COL.date],
+      limits: ['Horário do relógio do aparelho, sem conversão de fuso.', 'Considera todas as atividades do recorte, inclusive as mais curtas.'],
+      subjectActivityIds: [early.a.id, latest.a.id],
+      chart: { kind: 'clock', markers: [{ label: 'MAIS CEDO', time: fmtMin(early.m), minutes: early.m, detail: detail(early) }, { label: 'MAIS TARDE', time: fmtMin(latest.m), minutes: latest.m, detail: detail(latest) }] },
+    })
+  },
+}
+
+/** Um ponto por corrida (distância × ritmo médio) e a relação observada entre as duas medidas. */
+const scatterRule: Rule = {
+  id: 'distance-pace-scatter',
+  run: (ctx) => {
+    if (mixedSports(ctx)) return MIXED_SPORTS
+    const pts = ctx.withDistance.filter((a) => a.distanceMeters! >= 1000 && paceOf(a) !== undefined)
+      .sort((a, b) => (a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : a.id < b.id ? -1 : 1))
+    if (pts.length < 30) return `só ${pts.length} ${rec(ctx, pts.length)} de 1 km ou mais com ritmo (mínimo 30)`
+    const xs = pts.map((a) => a.distanceMeters! / 1000), ys = pts.map((a) => paceOf(a)!)
+    const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length
+    const [mx, my] = [mean(xs), mean(ys)]
+    const sxx = xs.reduce((s, x) => s + (x - mx) ** 2, 0), syy = ys.reduce((s, y) => s + (y - my) ** 2, 0)
+    if (sxx === 0 || syy === 0) return 'distância ou ritmo sem variação: não há o que relacionar'
+    const rr = xs.reduce((s, x, i) => s + (x - mx) * (ys[i]! - my), 0) / Math.sqrt(sxx * syy)
+    const rText = `${rr < 0 ? '−' : ''}${Math.abs(rr).toFixed(2).replace('.', ',')}`
+    const fastestIdx = ys.reduce((best, y, i) => (xs[i]! >= 2 && (best < 0 || y < ys[best]!) ? i : best), -1)
+    const longestIdx = xs.reduce((best, x, i) => (x > xs[best]! ? i : best), 0)
+    const highlights = [
+      ...(fastestIdx >= 0 ? [{ index: fastestIdx, label: `mais rápida: ${formatPace(Math.round(ys[fastestIdx]!))} em ${formatKmValue(pts[fastestIdx]!.distanceMeters!)} km` }] : []),
+      ...(longestIdx !== fastestIdx ? [{ index: longestIdx, label: `mais longa: ${formatKmValue(pts[longestIdx]!.distanceMeters!)} km a ${formatPace(Math.round(ys[longestIdx]!))}` }] : []),
+    ]
+    const strong = Math.abs(rr) >= 0.3
+    const statement = !strong
+      ? `Distância e ritmo não mostraram relação clara neste período (correlação ${rText})`
+      : rr < 0 ? `As ${noun(ctx)} mais longas tenderam a ser mais rápidas (correlação ${rText})` : `As ${noun(ctx)} mais longas tenderam a ser mais lentas (correlação ${rText})`
+    return make(ctx, {
+      id: 'distance-pace-scatter', role: 'ritmo', family: 'pace-shape', title: ctx.scopeName === 'Corrida' ? 'Corrida a corrida' : `${cap(noun(ctx, 1))} a ${noun(ctx, 1)}`,
+      headline: { value: formatInteger(pts.length), unit: `${rec(ctx, pts.length)}, um ponto cada` }, rawValue: pts.length, visual: 'scatter',
+      score: 60 + clamp(Math.abs(rr) * 40, 0, 24),
+      explanation: `${statement}. Cada ponto é uma ${rec(ctx, 1)}: ${formatInteger(pts.length)} no total.`,
+      cardText: `${statement}.`,
+      metric: 'Distância e ritmo médio (informado pelo Garmin) de cada atividade de 1 km ou mais; correlação linear simples entre as duas medidas',
+      used: pts.length, excluded: ctx.acts.length - ctx.withDistance.filter((x) => paceOf(x) !== undefined).length, cols: [COL.distance, COL.pace],
+      limits: [
+        'Correlação linear simples (de −1 a 1): descreve o que aconteceu neste período e não explica o porquê.',
+        'O arquivo não diz o tipo de treino (leve, tiro, longão), então não há como saber o motivo da relação.',
+        'Ritmo médio informado pelo Garmin em cada atividade de 1 km ou mais.',
+      ],
+      // Sem subjectActivityIds de propósito: os realces são só legenda de uma nuvem de pontos, e não devem tirar a cena do roteiro quando a mesma gravação já é destaque de outra.
+      chart: { kind: 'scatter', points: pts.map((a, i) => ({ km: xs[i]!, pace: ys[i]! })), highlights },
     })
   },
 }
@@ -807,7 +986,8 @@ export const OPENING_RULE = opening
 export const CLOSING_RULE = closing
 export const CORE_RULES: Rule[] = [
   yearInNumbers, totalDistance, timeTotal, elevation, equivalence, consistency, monthlyRhythm, longestRun, biggestDayRule,
-  biggestWeekRule, dayStreak, weekStreak, weekdayHabit, timeOfDay, comeback, milestone, longRun,
-  bestPace, avgPace, paceEvolutionRule, yearOverYear, distanceBands, mainSport,
+  biggestWeekRule, dayStreak, weekStreak, comeback, milestone, longRun,
+  bestPace, avgPace, paceEvolutionRule, yearOverYear, mainSport,
+  twinRuns, countRuler, longRunWeekday, dayPeriodPace, clockEdges, scatterRule,
 ]
 export type { Activity }

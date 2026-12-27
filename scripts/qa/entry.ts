@@ -24,7 +24,7 @@ async function build(): Promise<Item[]> {
           if (d.id === 'longest-run' || d.id === 'total-distance') variants.push(['sem-assinatura', { ...base, signature: false }])
           // Direção de arte v2: bloco de cor automático em todas as cenas; as composições novas em todos os tons.
           variants.push(['bloco-auto', { ...base, tone: 'auto' }])
-          if (['year-in-numbers', 'consistency', 'distance-bands', 'main-sport'].includes(d.id)) variants.push(['bloco-destaque', { ...base, tone: 'destaque' }], ['bloco-claro', { ...base, tone: 'claro' }])
+          if (['year-in-numbers', 'consistency', 'main-sport', 'twin-runs', 'count-ruler', 'long-run-weekday', 'day-period-pace', 'clock-edges', 'distance-pace-scatter'].includes(d.id)) variants.push(['bloco-destaque', { ...base, tone: 'destaque' }], ['bloco-claro', { ...base, tone: 'claro' }])
           for (const [variant, opts] of variants) {
             const s = renderScene(d, opts)
             items.push({ key: `${set.id}/${d.id}/${format}/${palette}/${variant}`, dataset: set.id, id: d.id, format, palette, variant, svg: s.svg, overflow: s.overflow })

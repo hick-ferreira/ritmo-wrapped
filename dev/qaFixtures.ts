@@ -61,12 +61,20 @@ export function qaDatasets(): QaDataset[] {
     ...schedule('2025-04-01', '2025-08-31', { 6: { km: 12, timer: 4600, type: 'trail_run' } }),
     ...schedule('2025-05-01', '2025-07-31', { 2: { km: 4, timer: 2900, type: 'walk' } }),
   ]
+  // Relações: manhãs cedo, noites e longões de sábado, com distâncias variadas (ritmo, horário e dia da semana contam histórias).
+  const km = (base: number, d: string) => base + (Number(d.slice(8, 10)) % 5) * 0.6
+  const ritmos = schedule('2025-02-03', '2025-09-28', {
+    1: (d) => ({ km: km(5, d), timer: Math.round(km(5, d) * 352), pace: 352, hour: '05:10:00', up: 40 }),
+    3: (d) => ({ km: km(7, d), timer: Math.round(km(7, d) * 372), pace: 372, hour: '20:30:00', up: 70 }),
+    5: (d) => ({ km: km(11, d), timer: Math.round(km(11, d) * 335), pace: 335, hour: '07:00:00', up: 120 }),
+  })
   return [
     ds('rica', 'Ano rico (2025 com 2024 comparável)', 2025, rich),
     ds('ultra', 'Extremo alto (7 corridas por semana, 20,37 km)', 2025, ultra),
     ds('curtas', 'Extremo baixo (corridas de ~1 km)', 2025, curtas),
     ds('poucas', 'Poucas corridas (4)', 2025, poucas),
     ds('parcial', 'Ano parcial com mês vazio', 2026, parcial),
+    ds('ritmos', 'Relações (manhã, noite e longão de sábado)', 2025, ritmos),
     ds('multi', 'Multiesporte (corrida, trilha, ciclismo e caminhada)', 2025, multi, 'all'),
   ]
 }

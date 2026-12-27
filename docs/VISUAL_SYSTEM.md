@@ -181,7 +181,13 @@ Pedido do usuário: mais energia e variedade entre os cards, com inspiração **
 **Composições novas** (já são descobertas do motor desde a etapa 2; ver `docs/DATA_CONTRACT.md` §13 para as regras, os mínimos e as limitações; todas desenhadas só com dados já calculados):
 1. **Mosaico de fichas** (`mosaic`): a ficha principal (distância) ocupa a coluna da esquerda e as outras empilham à direita; em área larga e baixa (quadrado), a principal fica em cima. O rótulo vai no topo da ficha e o número encostado na base. Ficha sem dado não existe (nunca vira zero).
 2. **Dias ativos por mês** (`month-dots`): um ponto por dia do mês, em blocos de 7 colunas, com a contagem do mês no canto. Dia com atividade = ponto grande e na cor de destaque; dia sem atividade = ponto pequeno (a informação não depende só da cor). Mês fora do arquivo vira "sem dados" (nunca zero); mês parcial leva asterisco e uma nota por mês ("* dez: dados só até 16/12") e nunca é o destaque. Empate no topo: os dois meses são destacados e a frase diz "com N cada". O número de colunas de meses (1, 2, 3, 4 ou 6) é escolhido para maximizar o ponto.
-3. **Pilhas por faixa** (`unit-stacks`): cada tijolo é uma ocorrência; quando a pilha não cabe, a legenda diz "1 tijolo = N corridas" e o último tijolo é parcial. A contagem de cada faixa é escrita (inclusive o 0, que é dado verdadeiro).
+3. *(Pilhas por faixa, `unit-stacks`, foram removidas: a cena de faixas de distância deu lugar às histórias de relações abaixo.)*
+
+**18.4 Histórias de relações** (todas com os números já calculados no motor; o desenho nunca recalcula):
+- **Par de corridas** (`twins`): dois painéis (empilhados em área alta, lado a lado no quadrado) com data, distância e ritmo; o primeiro na cor de destaque e o segundo no tom de linha. O intervalo em dias fica numa linha própria.
+- **Régua de marcos** (`ruler`): eixo do período com círculos nos marcos; rótulos alternam acima e abaixo do eixo para nunca se encostarem, e o conjunto fica centrado na área. As pontas do período não levam data (o rodapé já diz).
+- **Relógio de 24 h** (`clock`): faixa de 24 h com a janela entre o horário mais cedo (bloco acima) e o mais tarde (bloco abaixo); as marcas de 6, 12 e 18 h somem do rótulo quando o conector de um marcador passa por cima.
+- **Nuvem de pontos** (`scatter`): distância na horizontal e ritmo na vertical com o mais rápido em cima; a legenda explica os realces e que cada ponto é uma gravação.
 
 **Verificação (obrigatória a cada mudança de composição):** `node scripts/qa/build.mjs <pasta>/qa.js && node scripts/qa/run.mjs <pasta>/qa.js` confere, no navegador com as fontes reais, texto dentro das margens de segurança, textos sem sobreposição e formas dentro da arte em todas as cenas × formatos × paletas × tons (resultado atual: 2.556 variações, 0 problemas). Além disso, inspeção visual dos PNGs.
 

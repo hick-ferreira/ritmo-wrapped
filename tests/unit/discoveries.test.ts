@@ -4,6 +4,7 @@ import type { Activity } from '../../domain/activities/types'
 import { act } from '../fixtures/make'
 import { selectDiscoveries, evaluateAll, ROLE_ORDER, type DiscoveryResult } from '../../domain/discoveries'
 import { addDays, weekdayIndex, dayKey } from '../../utils/dates'
+const addDaysKey = (k: string, n: number) => addDays(k, n)!
 
 type Plan = Record<number, { km: number; timer: number; pace?: number; up?: number; hour?: string; indoor?: boolean }>
 /** Uma atividade em cada dia da semana do plano (0 = segunda … 6 = domingo), de `from` a `to` (inclusive). */
@@ -53,13 +54,14 @@ describe('conjunto de referência (cálculo à mão)', () => {
     expect(m?.explanation).toContain('6 de novembro')
   })
   it('descobertas sem base são descartadas com motivo (não inventadas)', () => {
-    expect(reasonOf(r, 'weekday-habit')).toContain('empate') // 3 dias com 52 cada
+    expect(reasonOf(r, 'long-run-weekday')).toContain('empate') // 10 km (qui) e 16 km (dom): 52 corridas longas em cada dia
     expect(reasonOf(r, 'day-streak')).toBeDefined() // nenhum dia seguido
     expect(reasonOf(r, 'pace-evolution')).toContain('pequena demais') // ritmo constante: sem "melhora" inventada
     expect(reasonOf(r, 'year-over-year')).toContain('não comparável') // sem 2024
   })
   it('equivalência: 1.768 km ÷ 42,195 = 41,9 maratonas, rotulada como ilustrativa', () => {
-    const e = get('equivalence')!
+    // A cena de equivalência pode ficar entre as extras quando há mais cenas válidas que vagas; o cálculo é o mesmo.
+    const e = [...r.sequence, ...r.extras.map((x) => x.discovery)].find((d) => d.id === 'equivalence')!
     expect(e.headline).toEqual({ value: '41,9', unit: 'maratonas' })
     expect(e.limitations.join(' ')).toContain('ilustrativa')
     expect(e.limitations.join(' ')).toContain('42,195')
@@ -99,7 +101,7 @@ describe('perfis de histórico', () => {
     const r = run(a, 2025)
     expect(r.lean).toBe(true)
     expect(ids(r)).not.toContain('week-streak')
-    expect(reasonOf(r, 'weekday-habit')).toContain('menos de 20')
+    expect(reasonOf(r, 'long-run-weekday')).toContain('mínimo 10')
     expect(r.sequence.length).toBeLessThanOrEqual(4) // 6 corridas → 2 cenas de núcleo + abertura + encerramento
   })
   it('ano parcial: aviso na sequência, ressalva em cada cena e nada de ano completo', () => {
@@ -133,16 +135,16 @@ describe('perfis de histórico', () => {
     expect(f?.title).toBe('Sua primeira meia do ano')
     expect(f?.explanation).toContain('1 de fevereiro')
   })
-  it('hábito real: 12 de 20 corridas às segundas → "segunda-feira é o seu dia" com 60%', () => {
+  it('hábito real: 12 de 20 corridas longas aos sábados → "O sábado é o dia do longão" com 60%', () => {
     const a = [
-      ...schedule('2025-02-03', '2025-04-21', { 0: { km: 8, timer: 2880 } }), // 12 segundas (03/02 … 21/04)
-      ...['2025-02-05', '2025-02-12', '2025-02-19', '2025-02-26', '2025-03-05', '2025-03-12', '2025-03-19', '2025-03-26'].map((d) => act({ date: `${d}T07:00:00`, km: 8, timer: 2880 })), // 8 quartas
+      ...schedule('2025-02-01', '2025-04-19', { 5: { km: 12, timer: 4200 } }), // 12 sábados (01/02 … 19/04)
+      ...['2025-02-05', '2025-02-12', '2025-02-19', '2025-02-26', '2025-03-05', '2025-03-12', '2025-03-19', '2025-03-26'].map((d) => act({ date: `${d}T07:00:00`, km: 12, timer: 4200 })), // 8 quartas
     ]
-    const r = run(a.sort((x, y) => x.startDate.localeCompare(y.startDate)), 2025)
-    const w = r.sequence.find((d) => d.id === 'weekday-habit')
-    expect(w?.title).toBe('Segunda-feira é o seu dia')
-    expect(w?.explanation).toContain('60%')
-    expect(r.sequence.length).toBeGreaterThan(0)
+    const r = run(a.sort((x, y) => x.startDate.localeCompare(y.startDate)), 2025, { maxCore: 20 })
+    const w = r.sequence.find((d) => d.id === 'long-run-weekday')
+    expect(w?.title).toBe('O sábado é o dia do longão')
+    expect(w?.explanation).toContain('12 das 20 gravações de 10 km ou mais (60%) foram no sábado')
+    expect(w?.chart).toMatchObject({ kind: 'week', counts: [0, 0, 8, 0, 0, 12, 0], highlight: 5 })
   })
   it('evolução de ritmo só com amostra mínima e diferença ≥ 2%: 300 → 285 s/km = −15 s/km', () => {
     const first = ['2025-01-10', '2025-01-24', '2025-02-07', '2025-02-21', '2025-03-07', '2025-03-21', '2025-04-04', '2025-04-18']
@@ -176,14 +178,13 @@ describe('perfis de histórico', () => {
     expect(slower.chart).toMatchObject({ kind: 'compare', a: { label: '1ª metade', text: '4:45/km' }, b: { label: '2ª metade', text: '5:00/km' } })
   })
   it('cena válida cortada por limite fica disponível como extra (e redundantes não)', () => {
-    // Evolução de ritmo válida (300 → 285) em um ano que já tem as 2 cenas de "ritmo": mês e comparação anual.
+    // Um ano com histórico longo tem mais cenas válidas do que cabem: as que sobram por limite ficam como extras.
     const before = [act({ date: '2023-12-15T07:00:00', km: 5, timer: 1800 })]
     const y24 = schedule('2024-01-01', '2024-12-31', { 2: { km: 10, timer: 3000 } })
     const y25 = [...schedule('2025-01-01', '2025-06-30', { 2: { km: 10, timer: 3000 } }), ...schedule('2025-07-01', '2025-12-31', { 2: { km: 10, timer: 2850 } })]
     const r = selectDiscoveries({ activities: [...before, ...y24, ...y25], year: 2025, range: { firstDate: '2023-12-15T07:00:00', lastDate: '2025-12-31T07:00:00' } })
-    const extra = r.extras.find((e) => e.discovery.id === 'pace-evolution')
-    expect(r.sequence.map((d) => d.id), 'o cenário precisa deixar a evolução de ritmo de fora para o teste valer').not.toContain('pace-evolution')
-    expect(extra).toBeDefined()
+    const extra = r.extras.find((e) => /limite|pontuação/.test(e.reason))
+    expect(extra, 'o cenário precisa cortar ao menos uma cena por limite para o teste valer').toBeDefined()
     expect(extra!.reason).toMatch(/limite|pontuação/)
     expect(r.sequence.map((d) => d.id)).not.toContain(extra!.discovery.id)
     for (const e of r.extras) expect(r.discarded.some((x) => x.id === e.discovery.id && x.reason === e.reason)).toBe(true)
@@ -342,16 +343,14 @@ describe('sem repetição disfarçada, sem empates escondidos', () => {
   })
   it('gramática do dia da semana: "na quinta-feira" e "no sábado"', () => {
     const mk = (weekday: number, others: number[]) => {
-      const plan: Plan = Object.fromEntries([weekday, ...others].map((w) => [w, { km: 5, timer: 1800 }]))
-      // mais corridas no dia líder: duas semanas por uma nas demais
-      const lead = schedule('2025-02-03', '2025-06-30', { [weekday]: { km: 5, timer: 1800 } })
-      const rest = schedule('2025-02-03', '2025-06-30', Object.fromEntries(others.map((w) => [w, { km: 5, timer: 1800 }])))
-      void plan
+      // mais corridas longas no dia líder: toda semana nele, uma em cada três nas demais
+      const lead = schedule('2025-02-03', '2025-06-30', { [weekday]: { km: 12, timer: 4200 } })
+      const rest = schedule('2025-02-03', '2025-06-30', Object.fromEntries(others.map((w) => [w, { km: 12, timer: 4200 }])))
       return [...lead, ...rest.filter((_, i) => i % 3 === 0)].sort((x, y) => x.startDate.localeCompare(y.startDate))
     }
-    const thu = run(mk(3, [1, 5]), 2025, { maxCore: 20 }).sequence.find((d) => d.id === 'weekday-habit')!
+    const thu = run(mk(3, [1, 5]), 2025, { maxCore: 20 }).sequence.find((d) => d.id === 'long-run-weekday')!
     expect(thu.explanation).toContain('na quinta-feira')
-    const sat = run(mk(5, [1, 3]), 2025, { maxCore: 20 }).sequence.find((d) => d.id === 'weekday-habit')!
+    const sat = run(mk(5, [1, 3]), 2025, { maxCore: 20 }).sequence.find((d) => d.id === 'long-run-weekday')!
     expect(sat.explanation).toContain('no sábado')
   })
   it('sequência de semanas que começa antes do período não cita o ano anterior', () => {
@@ -799,54 +798,194 @@ describe('Dias ativos, mês a mês (consistência)', () => {
   })
 })
 
-describe('Suas corridas por distância (faixas)', () => {
-  const day = (i: number) => `2025-${String(1 + Math.floor(i / 28)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}T07:00:00`
-  const sessions = (kms: number[]) => kms.map((km, i) => act({ date: day(i), km, timer: Math.round(km * 360) }))
-  const bands = (a: Activity[]) => evaluateAll({ activities: a, year: 2025, range: range(a) }).find((d) => d.id === 'distance-bands')
+// ---------- Fase 13, etapa 4: histórias de relações ----------
+describe('Duas corridas iguais (par mais parecido)', () => {
+  const twin = (a: Activity[], extra: object = {}) => evaluateAll({ activities: a, year: 2025, range: range(a), ...extra }).find((d) => d.id === 'twin-runs')
+  /** 20 corridas de 3 km ou mais, todas bem diferentes entre si (distâncias de 3,0 a 12,5 km, ritmos de 5:00 a 7:00). */
+  const spread = Array.from({ length: 20 }, (_, i) => act({ date: `2025-03-${String(1 + i).padStart(2, '0')}T07:00:00`, km: 3 + i * 0.5, timer: Math.round((3 + i * 0.5) * (300 + i * 21)), pace: 300 + i * 21 }))
 
-  it('conta por faixa com as fronteiras certas: 5,0 km é "5–10", 10,0 é "10–15", 21,0 é "21+" e 4,99 é "< 5" (calculado à mão)', () => {
-    const kms = [4.99, 4.99, 4.99, 5, 5, 9.99, 9.99, 9.99, 9.99, 9.99, 9.99, 10, 15, 15, 15, 21, 21, 25, 25, 25]
-    const d = bands(sessions(kms))!
-    if (d.chart?.kind !== 'unit-stacks') throw new Error('gráfico errado')
-    expect(d.chart.bands).toEqual([{ label: '< 5', count: 3 }, { label: '5–10', count: 8 }, { label: '10–15', count: 1 }, { label: '15–21', count: 3 }, { label: '21+', count: 5 }])
-    expect(d.chart.bands.reduce((s, b) => s + b.count, 0)).toBe(kms.length)
-    expect(d.chart.highlight).toBe(1)
-    expect(d.headline).toEqual({ value: '5–10', unit: 'km é a faixa mais comum' })
-    expect(d.rawValue).toBe(8)
-    expect(d.explanation).toContain('8 de 20 corridas (40%)')
+  it('acha o par de 15,01 km a 5:06/km em dias diferentes, calculado à mão (288 dias de diferença)', () => {
+    const a = [...spread, act({ date: '2025-01-10T07:00:00', km: 15.01, timer: 4594, pace: 306 }), act({ date: '2025-10-24T07:00:00', km: 15.01, timer: 4594, pace: 306 })]
+    const d = twin(a)!
+    expect(d.title).toBe('Duas corridas iguais')
+    expect(d.chart).toEqual({ kind: 'twins', a: { date: '10 de janeiro', distance: '15,01', pace: '5:06/km' }, b: { date: '24 de outubro', distance: '15,01', pace: '5:06/km' }, gapText: '287 dias entre as duas' })
+    expect(d.rawValue).toBe(287) // 10/01 → 24/10: 21 + 28 + 31 + 30 + 31 + 30 + 31 + 31 + 30 + 24 = 287
+    expect(d.explanation).toContain('15,01 km a 5:06/km nas duas')
+    expect(d.subjectActivityIds).toHaveLength(2)
   })
-
-  it('corridas do mesmo dia somam e contam como uma (3 km + 4 km = uma corrida de 7 km)', () => {
-    const base = sessions([5, 5, 6, 6, 8, 12, 12, 16, 22])
-    const split = [act({ date: '2025-06-01T07:00:00', km: 3, timer: 1100 }), act({ date: '2025-06-01T18:00:00', km: 4, timer: 1400 })]
-    const d = bands([...base, ...split])!
-    if (d.chart?.kind !== 'unit-stacks') throw new Error('gráfico errado')
-    expect(d.chart.bands.reduce((s, b) => s + b.count, 0)).toBe(10) // 9 + 1 (e não 11)
-    expect(d.chart.bands[1]!.count).toBe(6) // 5, 5, 6, 6, 8 e o dia de 7 km (3 + 4)
-    expect(d.limitations.join(' ')).toContain('contam como uma')
+  it('quase iguais (até 1% na distância e 3 s/km no ritmo) mudam o título e mostram os dois valores', () => {
+    const a = [...spread, act({ date: '2025-01-10T07:00:00', km: 10.0, timer: 3000, pace: 300 }), act({ date: '2025-06-02T07:00:00', km: 10.05, timer: 3015, pace: 302 })]
+    const d = twin(a)!
+    expect(d.title).toBe('Duas corridas quase iguais')
+    expect(d.explanation).toContain('10,00 km a 5:00/km')
+    expect(d.explanation).toContain('10,05 km a 5:02/km')
+    expect(d.score).toBeLessThan(80)
   })
-
-  it('dados mínimos: menos de 10 corridas, uma só faixa ou mais de 85% numa faixa não geram a cena', () => {
-    const r = (a: Activity[]) => selectDiscoveries({ activities: a, year: 2025, range: range(a), maxCore: 20 })
-    expect(reasonOf(r(sessions([5, 6, 7, 8, 12, 13, 14, 20, 22])), 'distance-bands')).toContain('mínimo 10')
-    expect(reasonOf(r(sessions(Array(12).fill(8))), 'distance-bands')).toContain('só faixa')
-    expect(reasonOf(r(sessions([...Array(18).fill(8), 3, 12])), 'distance-bands')).toContain('85%')
-    expect(bands(sessions([...Array(14).fill(8), 3, 12, 12, 3]))).toBeDefined()
+  it('dois treinos no mesmo dia não formam par; sem par dentro dos limites a cena não existe, com motivo', () => {
+    const sameDay = [...spread, act({ date: '2025-05-01T07:00:00', km: 10, timer: 3000, pace: 300 }), act({ date: '2025-05-01T18:00:00', km: 10, timer: 3000, pace: 300 })]
+    expect(twin(sameDay)).toBeUndefined()
+    const far = [...spread, act({ date: '2025-05-01T07:00:00', km: 10, timer: 3000, pace: 300 }), act({ date: '2025-05-08T07:00:00', km: 10.2, timer: 3060, pace: 306 })] // 2% e 6 s
+    const r = selectDiscoveries({ activities: far, year: 2025, range: range(far), maxCore: 20 })
+    expect(reasonOf(r, 'twin-runs')).toContain('nenhum par')
   })
-
-  it('recorte com mais de uma modalidade não gera faixas (35 km de bicicleta não é uma "corrida longa")', () => {
-    const a = [...sessions([5, 5, 6, 6, 8, 12, 12, 16, 22, 30]), ...Array.from({ length: 4 }, (_, i) => act({ date: `2025-09-0${i + 1}T07:00:00`, type: 'ride', km: 35, timer: 5400 }))]
-    expect(evaluateAll({ activities: a, year: 2025, range: range(a), scope: 'all' }).find((d) => d.id === 'distance-bands')).toBeUndefined()
-    const r = selectDiscoveries({ activities: a, year: 2025, range: range(a), scope: 'all', maxCore: 20 })
-    expect(reasonOf(r, 'distance-bands')).toContain('mistura modalidades')
-    // Só corrida (padrão): a mesma pessoa continua vendo as faixas das corridas.
-    expect(evaluateAll({ activities: a, year: 2025, range: range(a) }).find((d) => d.id === 'distance-bands')).toBeDefined()
+  it('dados mínimos: menos de 20 corridas de 3 km ou mais, ou recorte multiesporte, não geram a cena', () => {
+    const few = spread.slice(0, 12)
+    expect(reasonOf(selectDiscoveries({ activities: few, year: 2025, range: range(few), maxCore: 20 }), 'twin-runs')).toContain('mínimo 20')
+    const mixed = [...spread, act({ date: '2025-06-01T07:00:00', type: 'ride', km: 20, timer: 3000, pace: 150 })]
+    expect(reasonOf(selectDiscoveries({ activities: mixed, year: 2025, range: range(mixed), scope: 'all', maxCore: 20 }), 'twin-runs')).toContain('mistura modalidades')
   })
+  it('corridas curtas (menos de 3 km) e sem ritmo nunca entram no par', () => {
+    const a = [...spread, act({ date: '2025-01-10T07:00:00', km: 2, timer: 600, pace: 300 }), act({ date: '2025-02-10T07:00:00', km: 2, timer: 600, pace: 300 }), act({ date: '2025-04-10T07:00:00', km: 8, timer: 2400 }), act({ date: '2025-05-10T07:00:00', km: 8, timer: 2400 })]
+    expect(twin(a)).toBeUndefined()
+  })
+})
 
-  it('atividades sem distância nunca entram nas faixas', () => {
-    const d = bands([...sessions([5, 5, 6, 6, 8, 12, 12, 16, 22, 30]), ...Array.from({ length: 3 }, (_, i) => act({ date: `2025-09-0${i + 1}T07:00:00`, timer: 1800 }))])!
-    if (d.chart?.kind !== 'unit-stacks') throw new Error('gráfico errado')
-    expect(d.chart.bands.reduce((s, b) => s + b.count, 0)).toBe(10)
+describe('De 100 em 100 corridas (régua de marcos)', () => {
+  const ruler = (a: Activity[]) => evaluateAll({ activities: a, year: 2025, range: range(a) }).find((d) => d.id === 'count-ruler')
+  /** Uma corrida por dia a partir de 2025-01-01: a n-ésima corrida cai no dia n do ano. */
+  const daily = (n: number) => Array.from({ length: n }, (_, i) => act({ date: `${addDaysKey('2025-01-01', i)}T07:00:00`, km: 5, timer: 1800 }))
+
+  it('314 corridas, uma por dia: marcos de 100 em 100 caem nos dias 100, 200 e 300 (10/04, 19/07 e 27/10)', () => {
+    const d = ruler(daily(314).filter((a) => a.startDate < '2026'))!
+    expect(d.chart).toMatchObject({ kind: 'ruler', marks: [{ label: '100ª', day: '2025-04-10' }, { label: '200ª', day: '2025-07-19' }, { label: '300ª', day: '2025-10-27' }] })
+    expect(d.title).toBe('De 100 em 100 corridas')
+    expect(d.explanation).toContain('100ª em 10 de abril')
+    expect(d.explanation).toContain('passaram 100 dias') // 10/04 → 19/07 = 100 dias; 19/07 → 27/10 = 100 dias
+    expect(d.rawValue).toBe(314)
+  })
+  it('o passo é o maior que dá pelo menos 3 marcos: 80 corridas → de 25 em 25; 35 corridas → de 10 em 10', () => {
+    expect((ruler(daily(80))!.chart as { marks: { label: string }[] }).marks.map((m) => m.label)).toEqual(['25ª', '50ª', '75ª'])
+    expect((ruler(daily(35))!.chart as { marks: { label: string }[] }).marks.map((m) => m.label)).toEqual(['10ª', '20ª', '30ª'])
+  })
+  it('corridas do mesmo dia contam como uma, e menos de 30 corridas não geram a régua', () => {
+    const twoPerDay = daily(40).flatMap((a) => [a, act({ date: a.startDate.replace('T07', 'T18'), km: 3, timer: 1000 })])
+    const d = ruler(twoPerDay)!
+    expect(d.rawValue).toBe(40) // 80 atividades, 40 dias
+    expect(ruler(daily(29))).toBeUndefined()
+  })
+})
+
+describe('O longão e o dia da semana', () => {
+  it('conta só gravações de 10 km ou mais (9,99 km fica de fora; 10,0 km entra); 6 km + 4 km no mesmo dia não formam um longão', () => {
+    // 10 sábados com 10,0 km; 5 quartas com 9,99 km (não contam); 2 quintas com 6 + 4 km em gravações separadas (não contam)
+    const sat = schedule('2025-03-01', '2025-05-03', { 5: { km: 10, timer: 3400 } })
+    const wed = schedule('2025-03-05', '2025-04-02', { 2: { km: 9.99, timer: 3400 } })
+    const thu = ['2025-03-06', '2025-03-13'].flatMap((d) => [act({ date: `${d}T07:00:00`, km: 6, timer: 2000 }), act({ date: `${d}T18:00:00`, km: 4, timer: 1400 })])
+    const a = [...sat, ...wed, ...thu].sort((x, y) => x.startDate.localeCompare(y.startDate))
+    const d = evaluateAll({ activities: a, year: 2025, range: range(a) }).find((x) => x.id === 'long-run-weekday')!
+    expect(d.chart).toMatchObject({ kind: 'week', counts: [0, 0, 0, 0, 0, 10, 0], highlight: 5 })
+    expect(d.rawValue).toBe(10)
+    expect(d.limitations.join(' ')).toContain('numa só atividade')
+  })
+  it('cita o ritmo só quando o dia líder também é o de ritmo médio mais rápido (com 15 atividades ou mais por dia)', () => {
+    const fast = [
+      ...schedule('2025-02-01', '2025-06-14', { 5: { km: 12, timer: 3600 } }), // sábados a 5:00/km
+      ...schedule('2025-02-04', '2025-06-10', { 1: { km: 5, timer: 1800 } }), // terças a 6:00/km
+      ...schedule('2025-02-06', '2025-06-12', { 3: { km: 5, timer: 1900 } }), // quintas a 6:20/km
+    ]
+    const d = evaluateAll({ activities: fast, year: 2025, range: range(fast) }).find((x) => x.id === 'long-run-weekday')!
+    expect(d.explanation).toContain('mais rápido (5:00/km)')
+    const slow = [
+      ...schedule('2025-02-01', '2025-06-14', { 5: { km: 12, timer: 4800 } }), // sábados a 6:40/km
+      ...schedule('2025-02-04', '2025-06-10', { 1: { km: 5, timer: 1500 }, 3: { km: 5, timer: 1600 } }), // terças e quintas mais rápidas
+    ]
+    const d2 = evaluateAll({ activities: slow, year: 2025, range: range(slow) }).find((x) => x.id === 'long-run-weekday')!
+    expect(d2.explanation).not.toContain('ritmo médio')
+  })
+  it('dados mínimos: menos de 10 corridas longas, nenhum dia com 40%, empate ou recorte multiesporte não geram a cena', () => {
+    const r = (a: Activity[], scope?: 'all') => selectDiscoveries({ activities: a, year: 2025, range: range(a), scope, maxCore: 20 })
+    expect(reasonOf(r(schedule('2025-03-01', '2025-04-12', { 5: { km: 12, timer: 4000 } })), 'long-run-weekday')).toContain('mínimo 10')
+    const spreadOut = schedule('2025-03-03', '2025-05-30', { 0: { km: 12, timer: 4000 }, 1: { km: 12, timer: 4000 }, 2: { km: 12, timer: 4000 }, 3: { km: 12, timer: 4000 }, 4: { km: 12, timer: 4000 } })
+    expect(reasonOf(r(spreadOut), 'long-run-weekday')).toMatch(/40%|empate/)
+    const mixed = [...schedule('2025-03-01', '2025-06-01', { 5: { km: 12, timer: 4000 } }), act({ date: '2025-03-04T07:00:00', type: 'ride', km: 30, timer: 4000 })]
+    expect(reasonOf(r(mixed, 'all'), 'long-run-weekday')).toContain('mistura modalidades')
+  })
+})
+
+describe('Manhã ou tarde? (ritmo por período do dia)', () => {
+  const at = (hour: string, n: number, km: number, timer: number, from: string) => Array.from({ length: n }, (_, i) => act({ date: `${addDaysKey(from, i * 2)}T${hour}`, km, timer }))
+  const pace = (a: Activity[]) => evaluateAll({ activities: a, year: 2025, range: range(a) }).find((d) => d.id === 'day-period-pace')
+
+  it('compara os dois períodos com mais corridas: manhã 20 × 5:40/km e noite 18 × 6:10/km (tempo ÷ distância, à mão)', () => {
+    const a = [...at('06:30:00', 20, 10, 3400, '2025-02-01'), ...at('19:00:00', 18, 8, 2960, '2025-02-02')]
+    const d = pace(a)!
+    expect(d.title).toBe('Manhã ou noite?')
+    expect(d.chart).toEqual({ kind: 'duo', rows: [{ label: 'MANHÃ', value: '5:40', unit: '/km', detail: '20 gravações' }, { label: 'NOITE', value: '6:10', unit: '/km', detail: '18 gravações' }] })
+    expect(d.rawValue).toBe(30) // 6:10 − 5:40
+    expect(d.explanation).toContain('De manhã o ritmo médio foi 5:40/km (20 gravações), 30 s/km mais rápido que à noite')
+    expect(d.limitations.join(' ')).toContain('não mostra que o horário muda o ritmo')
+  })
+  it('diferença menor que 10 s/km é dita como "quase igual" (empate não vira vencedor)', () => {
+    const a = [...at('06:30:00', 20, 10, 3400, '2025-02-01'), ...at('15:00:00', 20, 10, 3440, '2025-02-02')] // 5:40 × 5:44
+    const d = pace(a)!
+    expect(d.explanation).toContain('quase igual')
+    expect(d.explanation).toContain('Diferença de 4 s/km')
+  })
+  it('só entram períodos com 15 corridas ou mais; com menos de 2 deles a cena não existe, com motivo', () => {
+    const a = [...at('06:30:00', 20, 10, 3400, '2025-02-01'), ...at('19:00:00', 14, 8, 2960, '2025-02-02')]
+    expect(pace(a)).toBeUndefined()
+    expect(reasonOf(selectDiscoveries({ activities: a, year: 2025, range: range(a), maxCore: 20 }), 'day-period-pace')).toContain('menos de 2 períodos')
+  })
+  it('recorte multiesporte não compara ritmo entre esportes', () => {
+    const a = [...at('06:30:00', 20, 10, 3400, '2025-02-01'), ...at('19:00:00', 18, 8, 2960, '2025-02-02'), act({ date: '2025-06-01T07:00:00', type: 'ride', km: 30, timer: 4000 })]
+    expect(reasonOf(selectDiscoveries({ activities: a, year: 2025, range: range(a), scope: 'all', maxCore: 20 }), 'day-period-pace')).toContain('mistura modalidades')
+  })
+})
+
+describe('As pontas do relógio', () => {
+  const clock = (a: Activity[]) => evaluateAll({ activities: a, year: 2025, range: range(a) }).find((d) => d.id === 'clock-edges')
+  const base = Array.from({ length: 24 }, (_, i) => act({ date: `2025-03-${String(1 + i).padStart(2, '0')}T07:30:00`, km: 8, timer: 2800 }))
+
+  it('mais cedo 04:49 e mais tarde 21:23, com data e distância; empate no horário fica com a atividade mais antiga', () => {
+    const a = [...base, act({ date: '2025-05-24T04:49:10', km: 1.5, timer: 600 }), act({ date: '2025-06-24T04:49:50', km: 9, timer: 3000 }), act({ date: '2025-04-05T21:23:00', km: 6, timer: 2000 })]
+    const d = clock(a)!
+    expect(d.headline).toEqual({ value: '04:49', unit: 'corrida mais cedo' })
+    expect(d.chart).toEqual({ kind: 'clock', markers: [{ label: 'MAIS CEDO', time: '04:49', minutes: 289, detail: '24 de maio · 1,50 km' }, { label: 'MAIS TARDE', time: '21:23', minutes: 1283, detail: '5 de abril · 6,00 km' }] })
+    expect(d.explanation).toContain('começou às 04:49, em 24 de maio (1,50 km)')
+  })
+  it('sem horário real (tudo 00:00:00), com janela menor que 2 h ou com menos de 20 atividades a cena não existe', () => {
+    const noTime = base.map((a) => ({ ...a, startDate: a.startDate.slice(0, 10) + 'T00:00:00' }))
+    expect(clock(noTime)).toBeUndefined()
+    expect(clock(base)).toBeUndefined() // todas às 07:30
+    expect(clock([...base.slice(0, 10), act({ date: '2025-05-24T04:49:00', km: 5, timer: 1800 }), act({ date: '2025-06-01T21:00:00', km: 5, timer: 1800 })])).toBeUndefined() // 12 atividades
+  })
+})
+
+describe('Corrida a corrida (distância × ritmo)', () => {
+  const sc = (a: Activity[], extra: object = {}) => evaluateAll({ activities: a, year: 2025, range: range(a), ...extra }).find((d) => d.id === 'distance-pace-scatter')
+  /** 40 corridas em que quanto mais longa, mais rápida: ritmo = 400 − 10 × km (correlação −1, à mão). */
+  const rising = Array.from({ length: 40 }, (_, i) => { const km = 2 + i * 0.5; const p = 400 - 10 * km; return act({ date: `${addDaysKey('2025-02-01', i)}T07:00:00`, km, timer: Math.round(km * p), pace: p }) })
+
+  it('correlação −1: "as mais longas tenderam a ser mais rápidas", com a mais rápida (21,5 km) e a mais longa nos realces', () => {
+    const d = sc(rising)!
+    expect(d.title).toBe('Corrida a corrida')
+    expect(d.explanation).toContain('mais longas tenderam a ser mais rápidas (correlação −1,00)')
+    expect(d.subjectActivityIds).toBeUndefined() // realces são só legenda: não disputam a atividade com outras cenas
+    if (d.chart?.kind !== 'scatter') throw new Error('gráfico errado')
+    expect(d.chart.points).toHaveLength(40)
+    expect(d.chart.points[0]).toEqual({ km: 2, pace: 380 })
+    // a corrida mais rápida (≥ 2 km) é a mais longa (21,5 km a 400 − 10 × 21,5 = 185 s/km): um só realce
+    expect(d.chart.highlights).toHaveLength(1)
+    expect(d.chart.highlights[0]!.label).toBe('mais rápida: 3:05/km em 21,50 km')
+    expect(d.rawValue).toBe(40)
+  })
+  it('correlação +1 vira "mais lentas"; sem relação clara (|r| < 0,3) a frase diz exatamente isso', () => {
+    const slower = rising.map((a) => { const km = a.distanceMeters! / 1000; const p = 200 + 10 * km; return { ...a, averagePaceSecondsPerKm: p, timerTimeSeconds: Math.round(km * p) } })
+    expect(sc(slower)!.explanation).toContain('mais lentas (correlação 1,00)')
+    // pares alternados que cancelam a relação: correlação exatamente 0
+    const flat = rising.map((a, i) => ({ ...a, averagePaceSecondsPerKm: 300 + (i % 2 === 0 ? 20 : -20) * (Math.floor(i / 2) % 2 === 0 ? 1 : -1) }))
+    expect(sc(flat)!.explanation).toContain('não mostraram relação clara')
+  })
+  it('dados mínimos: menos de 30 corridas, ritmo constante ou recorte multiesporte não geram o gráfico', () => {
+    const r = (a: Activity[], scope?: 'all') => selectDiscoveries({ activities: a, year: 2025, range: range(a), scope, maxCore: 20 })
+    expect(reasonOf(r(rising.slice(0, 20)), 'distance-pace-scatter')).toContain('mínimo 30')
+    expect(reasonOf(r(rising.map((a) => ({ ...a, distanceMeters: 5000, averagePaceSecondsPerKm: 300 }))), 'distance-pace-scatter')).toContain('sem variação')
+    expect(reasonOf(r([...rising, act({ date: '2025-08-01T07:00:00', type: 'ride', km: 30, timer: 4000, pace: 140 })], 'all'), 'distance-pace-scatter')).toContain('mistura modalidades')
+  })
+  it('o texto não explica a causa e as limitações dizem isso', () => {
+    const d = sc(rising)!
+    expect([d.title, d.explanation, d.cardText ?? ''].join(' ')).not.toMatch(/porque|devido|causa d|melhorou|piorou/i)
+    expect(d.limitations.join(' ')).toContain('não explica o porquê')
   })
 })
 

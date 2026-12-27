@@ -8,7 +8,9 @@ export type VisualHint =
   | 'big-number' | 'monthly-bars' | 'calendar-grid' | 'streak-strip' | 'week-profile'
   | 'hour-profile' | 'milestone-line' | 'comparison-bars' | 'progress-ring'
   /** Direção de arte v2 (docs/VISUAL_SYSTEM.md §18). */
-  | 'mosaic' | 'month-dots' | 'unit-stacks'
+  | 'mosaic' | 'month-dots'
+  /** Histórias de relações (docs/VISUAL_SYSTEM.md §18.4). */
+  | 'twins' | 'ruler' | 'clock-line' | 'scatter'
 
 /** Dados do gráfico de uma cena; o desenho nunca recalcula estatísticas. */
 export type ChartData =
@@ -36,8 +38,14 @@ export type ChartData =
    * `highlight`: meses COMPLETOS com mais dias ativos (1 ou 2, quando empatam); vazio quando não há líder claro.
    */
   | { kind: 'month-dots'; months: { month: number; label: string; daysInMonth: number; activeDays: number[]; status: 'ok' | 'outside-coverage'; partial?: string }[]; highlight?: number[] }
-  /** Pilhas de quadrados por faixa. `unit` = quantas ocorrências vale cada quadrado (1 quando cabe). */
-  | { kind: 'unit-stacks'; bands: { label: string; count: number }[]; highlight: number; unitName: string }
+  /** Duas corridas quase iguais, lado a lado. Textos prontos (data longa, distância em km, ritmo). */
+  | { kind: 'twins'; a: { date: string; distance: string; pace: string }; b: { date: string; distance: string; pace: string }; gapText: string }
+  /** Régua do período com marcos de contagem (ex.: 100ª, 200ª, 300ª corrida); `day` é a chave "AAAA-MM-DD". */
+  | { kind: 'ruler'; from: string; to: string; marks: { label: string; day: string }[] }
+  /** Linha de 24 h com horários extremos. `minutes` = minutos desde 00:00 (0 a 1439). */
+  | { kind: 'clock'; markers: { label: string; time: string; minutes: number; detail: string }[] }
+  /** Um ponto por corrida: distância (km) por ritmo médio (s/km). `highlights` apontam pontos e dizem o que são. */
+  | { kind: 'scatter'; points: { km: number; pace: number }[]; highlights: { index: number; label: string }[] }
 
 /**
  * Linha de complemento do número principal do card (uma conversão, uma equivalência ilustrativa ou uma diferença observada).
