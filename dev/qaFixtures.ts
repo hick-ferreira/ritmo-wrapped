@@ -77,6 +77,8 @@ export function qaDatasets(): QaDataset[] {
     mk('2025-09-07', { km: 7, timer: 2500, pace: 357, hour: '08:30:00', cad: 166 }), mk('2025-11-15', { km: 9, timer: 3100, pace: 344, hour: '07:30:00', cad: 167 }),
     mk('2025-10-18', { km: 2.5, timer: 900, pace: 360, hour: '06:46:00', cad: 165 }), mk('2025-10-18', { km: 16, timer: 5400, pace: 337, hour: '07:03:00', cad: 166 }), mk('2025-10-18', { km: 10, timer: 3500, pace: 350, hour: '08:41:00', cad: 166 }),
   ]
+  // Marco de 2.000 km (docs/VISUAL_SYSTEM.md §21): 6 saídas por semana de 7,2 km, com agosto inteiro sem atividade.
+  const marco = schedule('2025-01-01', '2025-12-31', { 0: { km: 7.2, timer: 2592, pace: 360 }, 1: { km: 7.2, timer: 2592, pace: 360 }, 2: { km: 7.2, timer: 2592, pace: 360 }, 3: { km: 7.2, timer: 2592, pace: 360 }, 4: { km: 7.2, timer: 2592, pace: 360 }, 5: { km: 7.2, timer: 2592, pace: 360 } }, (d) => d.startsWith('2025-08'))
   return [
     ds('rica', 'Ano rico (2025 com 2024 comparável)', 2025, rich),
     ds('ultra', 'Extremo alto (7 corridas por semana, 20,37 km)', 2025, ultra),
@@ -84,6 +86,7 @@ export function qaDatasets(): QaDataset[] {
     ds('poucas', 'Poucas corridas (4)', 2025, poucas),
     ds('parcial', 'Ano parcial com mês vazio', 2026, parcial),
     ds('ritmos', 'Relações (manhã, noite e longão de sábado)', 2025, ritmos),
+    ds('marco', 'Marco de 2.000 km (agosto sem atividade)', 2025, marco),
     ds('humano', 'Histórias humanas (feriados, sábado em partes, 04:49)', 2025, humano),
     ds('multi', 'Multiesporte (corrida, trilha, ciclismo e caminhada)', 2025, multi, 'all'),
   ]

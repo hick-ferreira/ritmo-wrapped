@@ -501,3 +501,28 @@ describe('movimento da prévia (docs/VISUAL_SYSTEM.md §20)', () => {
     expect(renderScene(d, { format: 'story', palette: 'noite-lima', motion: true }).svg).toContain('data-count="1"')
   })
 })
+
+describe('marco de 2.000 km (grade de casas)', () => {
+  const marco = sets.find((x) => x.s.id === 'marco')!
+  const d = marco.all.find((x) => x.id === 'km-grid')!
+  it('a cena existe nos dados sintéticos de 2.000 km e desenha exatamente uma casa por quilômetro', () => {
+    expect(d).toBeDefined()
+    for (const format of formats) {
+      const { svg, overflow } = renderScene(d, { format, palette: 'noite-lima' })
+      expect(overflow).toBe(false)
+      // cada casa é um subcaminho "M x y h w v w h -w z"; a última casa é um <rect> à parte
+      expect((svg.match(/M[\d.-]+ [\d.-]+h/g) ?? []).length).toBe(2000)
+    }
+  })
+  it('a animação só existe na prévia: o PNG (sem movimento) não traz classes de animação', () => {
+    const still = renderScene(d, { format: 'story', palette: 'noite-lima' }).svg
+    const moving = renderScene(d, { format: 'story', palette: 'noite-lima', motion: true }).svg
+    expect(still).not.toContain('class="m ')
+    expect(moving).toContain('class="m ')
+    expect(still.match(/M[\d.-]+ [\d.-]+h/g)?.length).toBe(moving.match(/M[\d.-]+ [\d.-]+h/g)?.length)
+  })
+  it('o texto do rodapé da cena não repete a data da legenda da última casa', () => {
+    expect(d.cardText).not.toMatch(/dezembro|janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro/)
+    expect(d.chart?.kind === 'kmgrid' && d.chart.last).toMatch(/^2\.000º km: \d+ de \w+, gravação de [\d,]+ km$/)
+  })
+})

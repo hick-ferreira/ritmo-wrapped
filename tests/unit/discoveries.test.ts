@@ -1102,3 +1102,45 @@ describe('histórias humanas (docs/DATA_CONTRACT.md §13)', () => {
     expect(one(filler(20), 'split-days')).toBeUndefined()
   })
 })
+
+describe('marco de 2.000 km (uma casa por quilômetro)', () => {
+  const find = (r: DiscoveryResult, id: string) => r.sequence.find((d) => d.id === id)
+  // Uma corrida de 30 km a cada 2 dias a partir de 01/01/2025. Dia do ano da corrida i = 2(i-1)+1.
+  const every2 = (count: number, km: number): Activity[] =>
+    Array.from({ length: count }, (_, i) => act({ date: `${addDays('2025-01-01', i * 2)}T07:00:00`, km, timer: km * 360 }))
+
+  it('70 corridas de 30 km: o marco cai na 67ª (66 × 30 = 1.980; 67 × 30 = 2.010) e os meses somam exatamente 2.000', () => {
+    const acts = every2(70, 30)
+    const d = find(run(acts, 2025), 'km-grid')!
+    expect(d).toBeDefined()
+    expect(d.rawValue).toBe(2_000_000)
+    expect(d.headline.value).toBe('2.000')
+    if (d.chart?.kind !== 'kmgrid') throw new Error('gráfico esperado: kmgrid')
+    // Jan: corridas 1–16 (480 km); fev: 17–30 (420); mar: 31–45 (450); abr: 46–60 (450); mai: 61–66 (180) + 20 km da 67ª.
+    expect(d.chart.months).toEqual([
+      { label: 'jan', km: 480 }, { label: 'fev', km: 420 }, { label: 'mar', km: 450 }, { label: 'abr', km: 450 }, { label: 'mai', km: 200 },
+    ])
+    expect(d.chart.cells).toBe(2000)
+    expect(d.explanation).toContain('67ª')
+    expect(d.subjectActivityIds).toEqual([acts[66]!.id])
+  })
+
+  it('exatamente 2.000 km na última corrida (40 × 50 km) conta o marco e a casa final', () => {
+    const d = find(run(every2(40, 50), 2025), 'km-grid')!
+    expect(d.rawValue).toBe(2_000_000)
+    expect(d.explanation).toContain('40ª')
+  })
+
+  it('1.995 km (399 × 5 km) não gera o marco: nada de arredondar para 2.000', () => {
+    const r = run(every2(399, 5), 2025)
+    expect(find(r, 'km-grid')).toBeUndefined()
+    expect(reasonOf(r, 'km-grid')).toContain('abaixo de 2.000 km')
+  })
+
+  it('o marco usa só o recorte escolhido: corrida de 1.990 km mais 20 km de bicicleta não conta', () => {
+    const runs = every2(199, 10)
+    const ride = act({ date: '2025-12-30T08:00:00', km: 20, timer: 3600, type: 'ride' })
+    const r = run([...runs, ride], 2025, { scope: 'run' })
+    expect(find(r, 'km-grid')).toBeUndefined()
+  })
+})

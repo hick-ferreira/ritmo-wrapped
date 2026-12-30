@@ -31,6 +31,8 @@ export const MIN_HERO: Record<string, number> = {
   twins: 460, ruler: 360, 'clock-line': 420, scatter: 520,
   // Histórias humanas (§20)
   parts: 460, bookends: 420, holidays: 420, splitdays: 440,
+  // Marco: número + grade de casas (legível a partir de ~12 px por casa) + legenda de 2 linhas.
+  'km-grid': 440,
 }
 
 // ---------- número monumental ----------
@@ -588,6 +590,72 @@ function splitDays(c: HeroCtx, chart: Extract<ChartData, { kind: 'splitdays' }>,
   return out
 }
 
+/**
+ * Uma casa por quilômetro acumulado (docs/VISUAL_SYSTEM.md §21). Cada mês começa numa linha nova, com o nome na margem;
+ * a última casa é a gravação que fechou o marco. Escolhe o número de colunas que dá o maior lado de casa na área livre
+ * e, entre "número em cima" e "número ao lado", o arranjo com casas maiores.
+ */
+function kmGrid(c: HeroCtx, chart: Extract<ChartData, { kind: 'kmgrid' }>, headline: { value: string; unit?: string }): string {
+  const { rect: R, pal } = c
+  const items: LegendItem[] = [{ fill: pal.accent, label: 'cada casa vale 1 km, em ordem; uma linha nova a cada mês' }]
+  const lgH = legendHeight(c, R.w, items)
+  const CALL_H = 56 // traço + frase que liga a última casa à gravação que fechou o marco
+  const bodyH = R.h - lgH - 24 - CALL_H
+  const numH = Math.min(R.h * 0.3, 270)
+  const stacked = { num: { ...R, h: numH }, area: { x: R.x, y: R.y + numH + 36, w: R.w, h: bodyH - numH - 36 } }
+  const numW = Math.min(Math.max(R.w * 0.36, 300), 400)
+  const beside = { num: { ...R, w: numW, h: bodyH }, area: { x: R.x + numW + 40, y: R.y, w: R.w - numW - 40, h: bodyH } }
+  const nm = chart.months.length
+  const MONTH_GAP = 0.55 // folga entre meses, em casas
+  const labelW = 70
+  const fit = (area: Rect) => {
+    let best = { cols: 1, p: 0 }
+    for (let cols = 8; cols <= 120; cols++) {
+      const rows = chart.months.reduce((n, m) => n + Math.ceil(m.km / cols), 0)
+      const p = Math.min((area.w - labelW) / cols, area.h / (rows + MONTH_GAP * (nm - 1)))
+      if (p > best.p) best = { cols, p }
+    }
+    return best
+  }
+  const fs = fit(stacked.area), fb = fit(beside.area)
+  const useSide = fb.p > fs.p
+  const { num, area } = useSide ? beside : stacked
+  const { cols, p } = useSide ? fb : fs
+  let out = bigNumber({ ...c, rect: num, anchorBottom: false }, headline.value, headline.unit, 300)
+  const side = p * 0.78
+  const off = (p - side) / 2
+  const labelSize = Math.max(22, Math.min(30, p * 1.5))
+  let row = 0
+  let lastCell = { x: 0, y: 0 }
+  chart.months.forEach((m, mi) => {
+    const y0 = area.y + (row + MONTH_GAP * mi) * p
+    let d = ''
+    for (let k = 0; k < m.km; k++) {
+      const x = area.x + labelW + (k % cols) * p + off
+      const y = y0 + Math.floor(k / cols) * p + off
+      d += `M${r(x)} ${r(y)}h${r(side)}v${r(side)}h${r(-side)}z`
+      lastCell = { x, y }
+    }
+    row += Math.ceil(m.km / cols)
+    const g = txt(area.x, y0 + off + Math.min(side * 0.95, labelSize * 0.8), m.label, { size: labelSize, role: 'display', weight: 600, fill: pal.muted }) +
+      `<path d="${d}" fill="${pal.accent}"/>`
+    out += mo(c, 'mf', mi, g, 200)
+  })
+  // Última casa: maior, com um anel da cor do fundo para separá-la das vizinhas.
+  const big = side * 1.6
+  const cx = lastCell.x + side / 2, cy = lastCell.y + side / 2
+  const callSize = 28
+  const callBase = lastCell.y + side + big / 2 + 14 + callSize
+  const callW = c.measure(chart.last, callSize, 'text', 400)
+  const callRight = Math.min(R.x + R.w, Math.max(cx + 24, R.x + callW))
+  let mark = `<rect x="${r(cx - big / 2)}" y="${r(cy - big / 2)}" width="${r(big)}" height="${r(big)}" fill="${pal.ink}" stroke="${pal.bg}" stroke-width="2"/>`
+  mark += rect(cx - 1.5, cy + big / 2, 3, callBase - callSize - (cy + big / 2) + 4, pal.ink)
+  mark += txt(callRight, callBase, chart.last, { size: callSize, fill: pal.ink, anchor: 'end' })
+  out += mo(c, 'mp', nm + 1, mark, 200)
+  out += legend(c, R.x, R.y + R.h - lgH, R.w, items).svg
+  return out
+}
+
 /** Nuvem de pontos: distância (horizontal) por ritmo (vertical, mais rápido em cima). Os realces vão em destaque e na legenda. */
 function scatter(c: HeroCtx, chart: Extract<ChartData, { kind: 'scatter' }>): string {
   const { rect: R, pal } = c
@@ -659,6 +727,8 @@ export function renderChartHero(c: HeroCtx, chart: ChartData | undefined, headli
       return holidays(c, chart)
     case 'splitdays':
       return splitDays(c, chart, headline)
+    case 'kmgrid':
+      return kmGrid(c, chart, headline)
     case 'scatter':
       return scatter(c, chart)
     case 'week':

@@ -11,6 +11,8 @@ export type VisualHint =
   | 'mosaic' | 'month-dots'
   /** Histórias humanas (docs/VISUAL_SYSTEM.md §20). */
   | 'parts' | 'bookends' | 'holidays' | 'splitdays'
+  /** Marco de 2.000 km ou mais: uma casa por quilômetro (docs/VISUAL_SYSTEM.md §21). */
+  | 'km-grid'
   /** Histórias de relações (docs/VISUAL_SYSTEM.md §18.4). */
   | 'twins' | 'ruler' | 'clock-line' | 'scatter'
 
@@ -50,6 +52,8 @@ export type ChartData =
   | { kind: 'parts'; rows: { time: string; km: string; meters: number }[]; total: string }
   | { kind: 'bookends'; markers: { label: string; big: string; detail: string; pos: number }[]; ticks: { pos: number; label: string }[]; gapText: string }
   | { kind: 'holidays'; rows: { name: string; date: string; km: string }[]; note?: string }
+  /** Uma casa por km acumulado, em ordem cronológica. `months` soma exatamente `cells`; `last` descreve a gravação que fechou a última casa. */
+  | { kind: 'kmgrid'; cells: number; months: { label: string; km: number }[]; last: string }
   | { kind: 'splitdays'; rows: { label: string; days: number; multi: boolean }[]; total: number }
   | { kind: 'scatter'; points: { km: number; pace: number }[]; highlights: { index: number; label: string }[] }
 

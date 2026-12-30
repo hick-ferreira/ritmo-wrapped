@@ -1019,6 +1019,46 @@ const holidaysRule: Rule = {
   },
 }
 
+/**
+ * Marco de 2.000 km ou mais: uma casa por km acumulado. Cada casa pertence ao mês da gravação que completou aquele quilômetro,
+ * então a soma dos meses é exatamente o marco. Abaixo de 2.000 km vale a regra `milestone` (linha de acumulado).
+ */
+const kmGridRule: Rule = {
+  id: 'km-grid',
+  run: (ctx) => {
+    const top = milestoneCrossings(ctx.acts).at(-1)
+    if (!top || top.thresholdMeters < 2_000_000) return 'distância acumulada abaixo de 2.000 km'
+    if (top.thresholdMeters > 4_000_000) return 'acima de 4.000 km as casas ficariam pequenas demais'
+    const cells = top.thresholdMeters / 1000
+    const sorted = [...ctx.withDistance].sort((x, y) => (x.startDate < y.startDate ? -1 : x.startDate > y.startDate ? 1 : x.id < y.id ? -1 : 1))
+    const perMonth = new Map<string, number>()
+    let acc = 0, done = 0, n = 0
+    let closing: Activity | undefined
+    for (const a of sorted) {
+      n++
+      acc += a.distanceMeters!
+      const upto = Math.min(Math.floor(acc / 1000), cells)
+      if (upto > done) { const k = dayKey(a.startDate)!.slice(0, 7); perMonth.set(k, (perMonth.get(k) ?? 0) + upto - done); done = upto }
+      if (done >= cells) { closing = a; break }
+    }
+    if (!closing) return 'não foi possível localizar a gravação que fechou o marco'
+    const months = [...perMonth].map(([k, v]) => ({ label: MONTH_LABELS[Number(k.slice(5, 7)) - 1]!, km: v }))
+    const day = dayKey(closing.startDate)!
+    const label = `${formatInteger(cells)}º km: ${formatDayMonth(day)}, ${rec(ctx, 1)} de ${km(closing.distanceMeters!)} km`
+    return make(ctx, {
+      id: 'km-grid', role: 'destaque', family: 'milestone', title: 'Cada quilômetro, uma casa',
+      headline: { value: formatInteger(cells), unit: 'km acumulados' }, rawValue: top.thresholdMeters, visual: 'km-grid', score: 92,
+      explanation: `A soma das atividades do arquivo passou de ${formatInteger(cells)} km em ${formatDayMonth(day)}, na ${n}ª ${rec(ctx, 1)} do período, que teve ${km(closing.distanceMeters!)} km. Cada casa do desenho é 1 km completado, na ordem em que aconteceu.`,
+      cardText: `A ${n}ª ${rec(ctx, 1)} do período levou a soma acima de ${formatInteger(cells)} km.`,
+      metric: 'Distância acumulada no período, em ordem cronológica; cada quilômetro completo é atribuído ao mês da gravação que o completou',
+      used: ctx.withDistance.length, excluded: ctx.acts.length - ctx.withDistance.length, cols: [COL.distance, COL.date],
+      subjectActivityIds: [closing.id],
+      limits: ['A data é a da gravação que ultrapassou o marco, não necessariamente a de um treino marcante.', 'O marco soma só as atividades do recorte escolhido (modalidades e esteira, conforme os filtros).'],
+      chart: { kind: 'kmgrid', cells, months, last: label },
+    })
+  },
+}
+
 /** Passos estimados: cadência média (passos por minuto) × tempo cronometrado de cada atividade com os dois dados. */
 const stepsRule: Rule = {
   id: 'steps-estimate',
@@ -1158,6 +1198,6 @@ export const CORE_RULES: Rule[] = [
   biggestWeekRule, dayStreak, weekStreak, comeback, milestone, longRun,
   bestPace, avgPace, paceEvolutionRule, yearOverYear, mainSport,
   twinRuns, countRuler, longRunWeekday, dayPeriodPace, clockEdges, scatterRule,
-  partsDay, bookends, holidaysRule, stepsRule, splitDays,
+  partsDay, bookends, holidaysRule, stepsRule, splitDays, kmGridRule,
 ]
 export type { Activity }
